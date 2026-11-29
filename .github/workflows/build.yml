@@ -1,4 +1,4 @@
-name: Build VestaHudBridge v4.5 EXACT-ICONS APK
+name: Build VestaHudBridge v4.6 FULLSCREEN-FIX APK
 
 on:
   push:
@@ -23,7 +23,7 @@ jobs:
         with:
           gradle-version: '8.4'
 
-      - name: 4. Generate Android Project Files (VestaHudBridge v4.5 EXACT-ICONS)
+      - name: 4. Generate Android Project Files (VestaHudBridge v4.6 FULLSCREEN-FIX)
         run: |
           mkdir -p app/src/main/java/ru/vesta/hudbridge
           mkdir -p app/src/main/res/xml
@@ -68,8 +68,8 @@ jobs:
               applicationId "ru.vesta.hudbridge"
               minSdk 24
               targetSdk 33
-              versionCode 45
-              versionName "4.5-EXACT-ICONS"
+              versionCode 46
+              versionName "4.6-FULLSCREEN-FIX"
             }
             buildTypes {
               debug {
@@ -87,8 +87,8 @@ jobs:
 
           cat << 'EOF' > app/src/main/res/values/strings.xml
           <resources>
-            <string name="app_name">Vesta HUD Bridge v4.5</string>
-            <string name="acc_desc">Передача оригинальных иконок, полос, камер и знаков Яндекс.Навигатора для проектора Lada Vesta HUD</string>
+            <string name="app_name">Vesta HUD Bridge v4.6</string>
+            <string name="acc_desc">Передача иконок, полос, камер и знаков Яндекс.Навигатора (в том числе в открытом окне) на проектор Lada Vesta HUD</string>
           </resources>
           EOF
 
@@ -188,7 +188,7 @@ jobs:
           EOF
 
           # ------------------------------------------------------------------
-          # 1. HudKeepAliveService.java — Цикл 300 мс + быстрый CAM_CLR (2.2с) + Тихий Watchdog
+          # 1. HudKeepAliveService.java — Цикл 300 мс + быстрый CAM_CLR + защита от ложного CLR
           # ------------------------------------------------------------------
           cat << 'EOF' > app/src/main/java/ru/vesta/hudbridge/HudKeepAliveService.java
           package ru.vesta.hudbridge;
@@ -205,7 +205,7 @@ jobs:
           import java.util.concurrent.ScheduledExecutorService;
           import java.util.concurrent.TimeUnit;
           public class HudKeepAliveService extends Service {
-            private static final String CH_ID = "vesta_hud_keepalive_v45";
+            private static final String CH_ID = "vesta_hud_keepalive_v46";
             private static volatile boolean running = false;
             private ScheduledExecutorService scheduler;
             private PowerManager.WakeLock wakeLock;
@@ -235,7 +235,7 @@ jobs:
                 NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
                 Notification.Builder b;
                 if (Build.VERSION.SDK_INT >= 26) {
-                  NotificationChannel ch = new NotificationChannel(CH_ID, "Vesta HUD USB Мост v4.5", NotificationManager.IMPORTANCE_LOW);
+                  NotificationChannel ch = new NotificationChannel(CH_ID, "Vesta HUD USB Мост v4.6", NotificationManager.IMPORTANCE_LOW);
                   ch.setShowBadge(false);
                   ch.setSound(null, null);
                   if (nm != null) nm.createNotificationChannel(ch);
@@ -244,8 +244,8 @@ jobs:
                   b = new Notification.Builder(this);
                 }
                 Notification notif = b
-                    .setContentTitle("Vesta HUD USB Мост v4.5 активен")
-                    .setContentText("Оригинальные иконки Яндекса • 300 мс • Тихий ROOT")
+                    .setContentTitle("Vesta HUD USB Мост v4.6 активен")
+                    .setContentText("Открытый Яндекс + Иконки • 300 мс • Тихий ROOT")
                     .setSmallIcon(android.R.drawable.ic_menu_compass)
                     .setOngoing(true)
                     .build();
@@ -397,7 +397,7 @@ jobs:
           EOF
 
           # ------------------------------------------------------------------
-          # 3. ArrowBitmapClassifier.java — ПОПИКСЕЛЬНЫЙ ЭКСПОРТ ОРИГИНАЛЬНЫХ ИКОНОК ЯНДЕКСА
+          # 3. ArrowBitmapClassifier.java — Попиксельный экспорт оригинальных иконок Яндекса
           # ------------------------------------------------------------------
           cat << 'EOF' > app/src/main/java/ru/vesta/hudbridge/ArrowBitmapClassifier.java
           package ru.vesta.hudbridge;
@@ -415,8 +415,8 @@ jobs:
               public String token = "";
               public String turnName = "";
               public double contrast = 0.0;
-              public byte[] mask48 = null;   // 48x48 = 288 байт (оригинальная иконка маневра)
-              public byte[] mask24 = null;   // 24x24 = 72 байта (оригинальная иконка полосы)
+              public byte[] mask48 = null;
+              public byte[] mask24 = null;
             }
             public static String extractRoundaboutExit(String text, String resName) {
               if (text != null && !text.isEmpty()) {
@@ -601,7 +601,7 @@ jobs:
           EOF
 
           # ------------------------------------------------------------------
-          # 4. UsbSerialManager.java — Передача оригинальных ICO + LBMP + быстрый CAM_CLR
+          # 4. UsbSerialManager.java — Без спама [SIGN], отдельный буфер [DUMP], защита от ложного CLR
           # ------------------------------------------------------------------
           cat << 'EOF' > app/src/main/java/ru/vesta/hudbridge/UsbSerialManager.java
           package ru.vesta.hudbridge;
@@ -630,10 +630,12 @@ jobs:
             private int connectedVid = 0, connectedPid = 0;
             private String lastNavPacket = "", lastLanesPacket = "", lastSignPacket = "", lastCamPacket = "";
             private long lastNavSendTime = 0, lastLanesSendTime = 0, lastSignSendTime = 0, lastCamSendTime = 0;
+            private int lastLoggedSign = 0;
             private long lastIconCrc = 0, lastIconSendTime = 0;
             private long lastLaneBmpCrc = 0, lastLaneBmpSendTime = 0;
             private long lastPermReqMs = 0;
             private String lastStatus = "Ожидание USB ESP32-S3...";
+            private String lastDumpText = "Дамп ещё не снимался. Нажми фиолетовую кнопку и открой Яндекс с маршрутом.";
             private static volatile String activeTurnMemory = "";
             private static volatile long activeTurnTime = 0;
             private static volatile String latestNotifTurn = "";
@@ -647,6 +649,7 @@ jobs:
             private static volatile long lastRouteSeenMs = 0;
             private static volatile boolean routeActiveSent = false;
             private static volatile long lastForegroundYandexMs = 0;
+            private static volatile long lastEtaSeenMs = 0;
             private final LinkedList<String> debugLines = new LinkedList<>();
             public static synchronized UsbSerialManager getInstance() {
               if (instance == null) instance = new UsbSerialManager();
@@ -655,8 +658,9 @@ jobs:
             public synchronized boolean isConnected() { return (connection != null && epOut != null); }
             public synchronized void addLog(String msg) {
               String ts = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
+              if (!debugLines.isEmpty() && debugLines.getFirst().endsWith(" " + msg)) return;
               debugLines.addFirst(ts + " " + msg);
-              while (debugLines.size() > 12) debugLines.removeLast();
+              while (debugLines.size() > 14) debugLines.removeLast();
             }
             public synchronized String getDebugLog() {
               if (debugLines.isEmpty()) return "Ожидание событий от Яндекс.Навигатора...";
@@ -664,11 +668,17 @@ jobs:
               for (String line : debugLines) sb.append(line).append("\n");
               return sb.toString().trim();
             }
+            public synchronized void setDumpText(String txt) {
+              if (txt != null && !txt.isEmpty()) lastDumpText = txt;
+            }
+            public synchronized String getDumpText() { return lastDumpText; }
             public String getLastStatus() { return lastStatus; }
             public static int getCachedSpeedLimit() { return cachedSpeedLimit; }
             public static String getLatestRealLanes() { return latestRealLanes; }
             public static void markYandexForeground() { lastForegroundYandexMs = System.currentTimeMillis(); }
+            public static void markEtaSeen() { lastEtaSeenMs = System.currentTimeMillis(); }
             public static boolean isYandexRecentlyForeground() { return (System.currentTimeMillis() - lastForegroundYandexMs) < 3500; }
+            public static boolean isEtaRecentlyVisible() { return (System.currentTimeMillis() - lastEtaSeenMs) < 3500; }
             public static void markNotifTurn(String turn) {
               if (turn != null && !turn.isEmpty()) { latestNotifTurn = turn; latestNotifTurnMs = System.currentTimeMillis(); }
             }
@@ -685,7 +695,8 @@ jobs:
               routeActiveSent = true;
             }
             public static boolean shouldSendAutoClear(long now) {
-              return routeActiveSent && lastRouteSeenMs > 0 && (now - lastRouteSeenMs >= 3500);
+              if (isYandexRecentlyForeground() && isEtaRecentlyVisible()) return false;
+              return routeActiveSent && lastRouteSeenMs > 0 && (now - lastRouteSeenMs >= 4500);
             }
             public static boolean shouldSendCamClear(long now) {
               return camActiveSent && lastCamSeenMs > 0 && (now - lastCamSeenMs >= 2200);
@@ -701,6 +712,12 @@ jobs:
             public static String getRememberedTurn() {
               return (System.currentTimeMillis() - activeTurnTime < 12000) ? activeTurnMemory : "";
             }
+            public static String normalizeSpaces(String s) {
+              if (s == null) return "";
+              return s.replace('\u00A0', ' ').replace('\u202F', ' ').replace('\u2007', ' ')
+                  .replace('\t', ' ').replace('\r', ' ').replace('\n', ' ')
+                  .replaceAll(" +", " ").trim();
+            }
             public static boolean isCameraText(String low) {
               if (low == null) return false;
               return low.contains("камер") || low.contains("радар") || low.contains("контрол")
@@ -709,7 +726,7 @@ jobs:
             public static int parseMetersFromDistStr(String distPart) {
               if (distPart == null || distPart.isEmpty()) return -1;
               try {
-                String low = distPart.toLowerCase(Locale.ROOT).trim();
+                String low = normalizeSpaces(distPart).toLowerCase(Locale.ROOT);
                 String num = low.replaceAll("[^0-9.,]", "").replace(',', '.');
                 if (num.isEmpty()) return -1;
                 float val = Float.parseFloat(num);
@@ -793,7 +810,7 @@ jobs:
               sendYandexPayload(ctx, "CAM_CLR", srcTag);
             }
             public synchronized void tickKeepSpeedLimitAlive(Context ctx, long now) {
-              if (cachedSpeedLimit >= 20 && routeActiveSent && (now - cachedSpeedLimitMs < 90000L)) {
+              if (cachedSpeedLimit >= 20 && (routeActiveSent || isEtaRecentlyVisible()) && (now - cachedSpeedLimitMs < 90000L)) {
                 if (now - lastSignSendTime >= 4500L) {
                   sendYandexPayload(ctx, "0 Ограничение " + cachedSpeedLimit, "SIGN_K");
                 }
@@ -820,14 +837,14 @@ jobs:
             }
             public synchronized void sendYandexPayload(Context ctx, String rawBody, String srcTag) {
               if (rawBody == null) return;
-              String clean = rawBody.trim().replace(";", "").replace("\r", " ").replace("\n", " ");
-              while (clean.contains("  ")) clean = clean.replace("  ", " ");
+              String clean = normalizeSpaces(rawBody.replace(";", ""));
               if (clean.length() < 2) return;
               boolean isClear = "CLR".equalsIgnoreCase(clean);
               boolean isCamClr = "CAM_CLR".equalsIgnoreCase(clean);
               if (isClear) {
                 clearTurnMemory();
                 cachedSpeedLimit = 0;
+                lastLoggedSign = 0;
                 lastIconCrc = 0;
                 lastLaneBmpCrc = 0;
               }
@@ -843,7 +860,7 @@ jobs:
               String packet = "$Y," + clean + ";\n";
               long now = System.currentTimeMillis();
               if (isSign) {
-                if (packet.equals(lastSignPacket) && (now - lastSignSendTime < 3000)) return;
+                if (packet.equals(lastSignPacket) && (now - lastSignSendTime < 3500)) return;
               } else if (isLanes) {
                 if (packet.equals(lastLanesPacket) && (now - lastLanesSendTime < 1500)) return;
               } else if (isCam) {
@@ -853,8 +870,16 @@ jobs:
               } else if (!isCamClr) {
                 if (packet.equals(lastNavPacket) && (now - lastNavSendTime < 800)) return;
               }
-              if (!"SIGN_K".equals(srcTag)) addLog("[" + srcTag + "] " + clean);
+              if (isSign) {
+                if (!"SIGN_K".equals(srcTag) && cachedSpeedLimit != lastLoggedSign) {
+                  lastLoggedSign = cachedSpeedLimit;
+                  addLog("[" + srcTag + "] " + clean);
+                }
+              } else if (!"SIGN_K".equals(srcTag)) {
+                addLog("[" + srcTag + "] " + clean);
+              }
               if (!ensureConnected(ctx)) {
+                if (isSign) { lastSignPacket = packet; lastSignSendTime = now; }
                 lastStatus = "ESP32 не найдена по USB (проверь кабель)";
                 return;
               }
@@ -956,7 +981,7 @@ jobs:
           EOF
 
           # ------------------------------------------------------------------
-          # 5. YandexNotificationService.java — Передача ТОЧНЫХ битмапов иконок и полос Яндекса
+          # 5. YandexNotificationService.java — Передача точных иконок и полос из шторки
           # ------------------------------------------------------------------
           cat << 'EOF' > app/src/main/java/ru/vesta/hudbridge/YandexNotificationService.java
           package ru.vesta.hudbridge;
@@ -1051,21 +1076,22 @@ jobs:
               int camLimitInt = 0;
               boolean hasCameraWord = false;
               for (String t : texts) {
-                String low = t.toLowerCase();
+                String cleanT = UsbSerialManager.normalizeSpaces(t);
+                String low = cleanT.toLowerCase();
                 if (isEtaOrSystemLine(low)) continue;
-                allJoined.append(' ').append(t);
+                allJoined.append(' ').append(cleanT);
                 if (UsbSerialManager.isCameraText(low)) hasCameraWord = true;
-                Matcher cm = CAM_LIM_PAT.matcher(t);
+                Matcher cm = CAM_LIM_PAT.matcher(cleanT);
                 if (cm.find() && camLimitInt == 0) { try { camLimitInt = Integer.parseInt(cm.group(1)); } catch (Throwable ignored) {} }
-                String turnInT = extractTurnWordFromText(t);
+                String turnInT = extractTurnWordFromText(cleanT);
                 if (!turnInT.isEmpty() && textTurn.isEmpty()) textTurn = turnInT;
-                Matcher m = DIST_PAT.matcher(t);
+                Matcher m = DIST_PAT.matcher(cleanT);
                 if (m.find() && distPart.isEmpty()) {
                   distPart = m.group(1).replace(',', '.') + " " + m.group(2).toLowerCase();
-                  String after = t.substring(m.end()).trim();
+                  String after = cleanT.substring(m.end()).trim();
                   if (after.length() >= 2 && streetPart.isEmpty() && !isEtaOrSystemLine(after.toLowerCase())) streetPart = after;
-                } else if (streetPart.isEmpty() && t.length() >= 2 && !UsbSerialManager.isCameraText(low)) {
-                  streetPart = t;
+                } else if (streetPart.isEmpty() && cleanT.length() >= 2 && !UsbSerialManager.isCameraText(low)) {
+                  streetPart = cleanT;
                 }
               }
               if (hasCameraWord && textTurn.isEmpty()) {
@@ -1144,7 +1170,7 @@ jobs:
                 lastCamNotifId = -999999;
                 UsbSerialManager.getInstance().sendCameraClear(this, "CAM_CLR");
               }
-              if (sbn.getId() == lastRouteNotifId && !UsbSerialManager.isYandexRecentlyForeground()) {
+              if (sbn.getId() == lastRouteNotifId && !UsbSerialManager.isYandexRecentlyForeground() && !UsbSerialManager.isEtaRecentlyVisible()) {
                 lastRouteNotifId = -999999;
                 UsbSerialManager.getInstance().sendYandexPayload(this, "CLR", "CLR");
               }
@@ -1192,7 +1218,7 @@ jobs:
             private void scanViewHierarchy(Resources res, View v, List<String> outTexts, String[] resIdHolder, List<ArrowBitmapClassifier.LaneAnalysis> arrows) {
               if (v == null || v.getVisibility() != View.VISIBLE) return;
               if (v.getContentDescription() != null) {
-                String cd = v.getContentDescription().toString().trim();
+                String cd = UsbSerialManager.normalizeSpaces(v.getContentDescription().toString());
                 addText(outTexts, cd);
                 if (resIdHolder[0].isEmpty()) {
                   String t = extractTurnWordFromText(cd); if (t.isEmpty()) t = ArrowBitmapClassifier.classifyResourceName(cd);
@@ -1222,12 +1248,12 @@ jobs:
             }
             private void addText(List<String> list, CharSequence cs) {
               if (cs == null) return;
-              String s = cs.toString().trim();
+              String s = UsbSerialManager.normalizeSpaces(cs.toString());
               if (!s.isEmpty() && !list.contains(s)) list.add(s);
             }
             public static String extractTurnWordFromText(String s) {
               if (s == null) return "";
-              String low = s.toLowerCase();
+              String low = UsbSerialManager.normalizeSpaces(s).toLowerCase();
               if (low.contains("почти на месте") || low.contains("прибыли") || low.contains("финиш")) return "Почти на месте";
               if (low.contains("кольц") || low.contains("кругов") || low.contains("съезд")) {
                 if (low.contains("съезд налево")) return "Съезд налево";
@@ -1250,8 +1276,11 @@ jobs:
           EOF
 
           # ------------------------------------------------------------------
-          # 6. YandexAccessibilityService.java — Глубокий скан (40 уровней, 600 узлов)
-          #    + Поиск знака скорости по координатам + Дамп экрана Яндекса
+          # 6. YandexAccessibilityService.java — Фикс открытого Яндекса:
+          #    1) Нормализация \u00A0 (неразрывный пробел в "200 м")
+          #    2) Склейка раздельных TextView ("200" + "м") на одной строке
+          #    3) Отслеживание textview_eta_time (блокировка ложного [AUTO] CLR)
+          #    4) Полный дамп до 30 узлов (включая ImageView) в отдельное окно
           # ------------------------------------------------------------------
           cat << 'EOF' > app/src/main/java/ru/vesta/hudbridge/YandexAccessibilityService.java
           package ru.vesta.hudbridge;
@@ -1271,13 +1300,15 @@ jobs:
             private static volatile boolean dumpRequested = false;
             private static final Pattern DIST_PAT = Pattern.compile("^(\\d+(?:[.,]\\d+)?)\\s*(км|м|km|m)$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
             private static final Pattern INLINE_DIST = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*(км|м|km|m)(?![а-яА-ЯёЁa-zA-Z])", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+            private static final Pattern NUM_ONLY_PAT = Pattern.compile("^(\\d+(?:[.,]\\d+)?)$");
+            private static final Pattern UNIT_ONLY_PAT = Pattern.compile("^(км|м|km|m)$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
             private static final Pattern CAM_LIM_PAT = Pattern.compile("(?:камер|радар|огранич)[^\\d]{0,14}(20|30|40|50|60|70|80|90|100|110|120|130)(?!\\d)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
             private static final Pattern SPEED_TEN_PAT = Pattern.compile("^(20|30|40|50|60|70|80|90|100|110|120|130)$");
             private volatile long lastScanMs = 0;
             private static final class NodeItem {
-              String text, idLow;
+              String text, idLow, clsShort;
               Rect rect;
-              NodeItem(String t, String id, Rect r) { text = t; idLow = id; rect = r; }
+              NodeItem(String t, String id, String cls, Rect r) { text = t; idLow = id; clsShort = cls; rect = r; }
             }
             public static boolean isAlive() { return alive; }
             public static void requestOneDump() { dumpRequested = true; }
@@ -1311,8 +1342,10 @@ jobs:
               } catch (Throwable ignored) {}
               int maxManeuverY = (int) (screenH * 0.65f);
               List<NodeItem> items = new ArrayList<>();
+              List<String> dumpLines = dumpRequested ? new ArrayList<>() : null;
               int[] speedLimHolder = new int[]{0};
               String[] turnHolder = new String[]{""};
+              boolean[] etaFoundHolder = new boolean[]{false};
               boolean yandexVisible = false;
               try {
                 List<AccessibilityWindowInfo> windows = getWindows();
@@ -1323,7 +1356,7 @@ jobs:
                       String pkg = (root.getPackageName() != null) ? root.getPackageName().toString().toLowerCase() : "";
                       if (pkg.contains("yandex") || pkg.contains("navi")) {
                         yandexVisible = true;
-                        collectNodes(root, items, speedLimHolder, turnHolder, maxManeuverY, screenW, screenH, 0);
+                        collectNodes(root, items, dumpLines, speedLimHolder, turnHolder, etaFoundHolder, maxManeuverY, screenW, screenH, 0);
                       }
                       root.recycle();
                     }
@@ -1337,23 +1370,31 @@ jobs:
                     String pkg = (root.getPackageName() != null) ? root.getPackageName().toString().toLowerCase() : "";
                     if (pkg.contains("yandex") || pkg.contains("navi")) {
                       yandexVisible = true;
-                      collectNodes(root, items, speedLimHolder, turnHolder, maxManeuverY, screenW, screenH, 0);
+                      collectNodes(root, items, dumpLines, speedLimHolder, turnHolder, etaFoundHolder, maxManeuverY, screenW, screenH, 0);
                     }
                     root.recycle();
                   }
                 } catch (Throwable ignored) {}
               }
               if (yandexVisible) UsbSerialManager.markYandexForeground();
+              if (etaFoundHolder[0]) UsbSerialManager.markEtaSeen();
+
               if (dumpRequested && yandexVisible) {
                 dumpRequested = false;
-                UsbSerialManager.getInstance().addLog("[DUMP] Узлов Яндекса: " + items.size() + " (" + screenW + "x" + screenH + ")");
-                int shown = 0;
-                for (NodeItem it : items) {
-                  if (shown >= 8) break;
-                  UsbSerialManager.getInstance().addLog("[NODE] (" + it.rect.left + "," + it.rect.top + ") '" + it.text + "' id=" + it.idLow);
-                  shown++;
+                StringBuilder dsb = new StringBuilder();
+                dsb.append("Экран ").append(screenW).append("x").append(screenH)
+                   .append(" | Текстов: ").append(items.size())
+                   .append(" | ETA: ").append(etaFoundHolder[0] ? "ДА" : "нет").append("\n");
+                if (dumpLines != null && !dumpLines.isEmpty()) {
+                  int lim = Math.min(dumpLines.size(), 30);
+                  for (int i = 0; i < lim; i++) dsb.append(dumpLines.get(i)).append("\n");
+                } else {
+                  dsb.append("(Узлы с текстом или ID не найдены)\n");
                 }
+                UsbSerialManager.getInstance().setDumpText(dsb.toString().trim());
+                UsbSerialManager.getInstance().addLog("[DUMP] Сохранено в окно дампа (" + items.size() + " узлов)");
               }
+
               if (items.isEmpty()) return;
               for (NodeItem it : items) {
                 String low = it.text.toLowerCase();
@@ -1370,7 +1411,7 @@ jobs:
               for (int i = 0; i < items.size(); i++) {
                 NodeItem it = items.get(i);
                 String s = it.text, low = s.toLowerCase();
-                if (low.contains("мин") || low.matches(".*\\b\\d{1,2}:\\d{2}\\b.*")) continue;
+                if (it.idLow.contains("eta") || low.contains("мин") || low.matches(".*\\b\\d{1,2}:\\d{2}\\b.*")) continue;
                 if (UsbSerialManager.isCameraText(low)) {
                   Matcher mC = INLINE_DIST.matcher(s);
                   if (mC.find()) camDistM = UsbSerialManager.parseMetersFromDistStr(mC.group(1) + " " + mC.group(2));
@@ -1378,21 +1419,39 @@ jobs:
                   if (mL.find()) { try { camLim = Integer.parseInt(mL.group(1)); } catch (Throwable ignored) {} }
                   continue;
                 }
-                if (speedLimHolder[0] == 0 && SPEED_TEN_PAT.matcher(s).matches() && it.rect.top < screenH * 0.55f) {
+                if (speedLimHolder[0] == 0 && SPEED_TEN_PAT.matcher(s).matches() && it.rect.top < screenH * 0.50f) {
                   boolean isSpeedo = it.idLow.contains("speedometer") || it.idLow.contains("current_speed");
-                  if (!isSpeedo && (it.rect.left > screenW * 0.55f || it.rect.top < screenH * 0.35f)) {
+                  if (!isSpeedo && it.rect.left > screenW * 0.58f) {
                     try { speedLimHolder[0] = Integer.parseInt(s); } catch (Throwable ignored) {}
                   }
                 }
                 if (it.rect.top > maxManeuverY && it.rect.bottom > 0) continue;
                 String tWord = YandexNotificationService.extractTurnWordFromText(s);
                 if (!tWord.isEmpty() && detectedTurn.isEmpty()) detectedTurn = tWord;
+
                 String foundD = "", inlineTail = "";
                 Matcher mExact = DIST_PAT.matcher(s);
-                if (mExact.matches()) foundD = mExact.group(1).replace(',', '.') + " " + mExact.group(2).toLowerCase();
-                else {
+                if (mExact.matches()) {
+                  foundD = mExact.group(1).replace(',', '.') + " " + mExact.group(2).toLowerCase();
+                } else {
                   Matcher mIn = INLINE_DIST.matcher(s);
-                  if (mIn.find()) { foundD = mIn.group(1).replace(',', '.') + " " + mIn.group(2).toLowerCase(); inlineTail = s.substring(mIn.end()).trim(); }
+                  if (mIn.find()) {
+                    foundD = mIn.group(1).replace(',', '.') + " " + mIn.group(2).toLowerCase();
+                    inlineTail = s.substring(mIn.end()).trim();
+                  } else if (NUM_ONLY_PAT.matcher(s).matches() && it.rect.left < screenW * 0.55f) {
+                    for (int j = 0; j < items.size(); j++) {
+                      if (i == j) continue;
+                      NodeItem u = items.get(j);
+                      if (UNIT_ONLY_PAT.matcher(u.text).matches()) {
+                        int dy = Math.abs(u.rect.centerY() - it.rect.centerY());
+                        int dx = u.rect.left - it.rect.right;
+                        if (dy < 70 && dx >= -25 && dx < 180) {
+                          foundD = s.replace(',', '.') + " " + u.text.toLowerCase();
+                          break;
+                        }
+                      }
+                    }
+                  }
                 }
                 if (!foundD.isEmpty() && it.rect.top < bestDistTop) {
                   bestDistTop = it.rect.top; bestDist = foundD; bestDistRect = it.rect;
@@ -1404,9 +1463,9 @@ jobs:
                 for (NodeItem it : items) {
                   if (it.rect.top > maxManeuverY && it.rect.bottom > 0) continue;
                   String s = it.text, low = s.toLowerCase();
-                  if (s.length() < 3 || DIST_PAT.matcher(s).matches() || s.matches("^\\d+$")) continue;
-                  if (low.contains("мин") || low.matches(".*\\b\\d{1,2}:\\d{2}\\b.*") || UsbSerialManager.isCameraText(low)) continue;
-                  if (Math.abs(it.rect.top - bestDistRect.top) < 180 && Math.abs(it.rect.left - bestDistRect.left) < 380) {
+                  if (s.length() < 3 || DIST_PAT.matcher(s).matches() || NUM_ONLY_PAT.matcher(s).matches() || UNIT_ONLY_PAT.matcher(s).matches()) continue;
+                  if (it.idLow.contains("eta") || low.contains("мин") || low.matches(".*\\b\\d{1,2}:\\d{2}\\b.*") || UsbSerialManager.isCameraText(low)) continue;
+                  if (Math.abs(it.rect.top - bestDistRect.top) < 200 && Math.abs(it.rect.left - bestDistRect.left) < 420) {
                     if (!s.equalsIgnoreCase(bestDist)) { bestStreet = s; break; }
                   }
                 }
@@ -1426,13 +1485,33 @@ jobs:
                 UsbSerialManager.getInstance().sendYandexPayload(this, sb.toString(), "SCREEN");
               }
             }
-            private void collectNodes(AccessibilityNodeInfo node, List<NodeItem> out, int[] speedLimHolder, String[] turnHolder, int maxManeuverY, int screenW, int screenH, int depth) {
+            private void collectNodes(AccessibilityNodeInfo node, List<NodeItem> out, List<String> dumpLines, int[] speedLimHolder, String[] turnHolder, boolean[] etaFoundHolder, int maxManeuverY, int screenW, int screenH, int depth) {
               if (node == null || depth > 40 || out.size() > 600) return;
               Rect r = new Rect();
               try { node.getBoundsInScreen(r); } catch (Throwable ignored) {}
               String idLow = (node.getViewIdResourceName() != null) ? node.getViewIdResourceName().toLowerCase() : "";
-              String cdRaw = (node.getContentDescription() != null) ? node.getContentDescription().toString().trim() : "";
-              String txtRaw = (node.getText() != null) ? node.getText().toString().trim() : "";
+              String clsFull = (node.getClassName() != null) ? node.getClassName().toString() : "";
+              String clsShort = clsFull.contains(".") ? clsFull.substring(clsFull.lastIndexOf('.') + 1) : clsFull;
+              String cdRaw = UsbSerialManager.normalizeSpaces(node.getContentDescription() != null ? node.getContentDescription().toString() : "");
+              String txtRaw = UsbSerialManager.normalizeSpaces(node.getText() != null ? node.getText().toString() : "");
+
+              if (idLow.contains("eta_time") || idLow.contains("eta_distance") || idLow.contains("route_progress")) {
+                etaFoundHolder[0] = true;
+              }
+              if (dumpLines != null && dumpLines.size() < 40) {
+                boolean interesting = !txtRaw.isEmpty() || !cdRaw.isEmpty()
+                    || (!idLow.isEmpty() && r.top < screenH * 0.55f && (clsShort.contains("Image") || clsShort.contains("Balloon") || clsShort.contains("Maneuver") || idLow.contains("balloon") || idLow.contains("maneuver") || idLow.contains("lane") || idLow.contains("next")));
+                if (interesting) {
+                  String shortId = idLow.contains(":id/") ? idLow.substring(idLow.indexOf(":id/") + 4) : idLow;
+                  StringBuilder dl = new StringBuilder();
+                  dl.append("(").append(r.left).append(",").append(r.top).append(") ").append(clsShort);
+                  if (!txtRaw.isEmpty()) dl.append(" T='").append(txtRaw).append("'");
+                  if (!cdRaw.isEmpty() && !cdRaw.equals(txtRaw)) dl.append(" CD='").append(cdRaw).append("'");
+                  if (!shortId.isEmpty()) dl.append(" id=").append(shortId);
+                  dumpLines.add(dl.toString());
+                }
+              }
+
               if ((r.top <= maxManeuverY || r.bottom == 0) && turnHolder[0].isEmpty() && !idLow.isEmpty()) {
                 String t = ArrowBitmapClassifier.classifyResourceName(idLow);
                 if (!t.isEmpty()) turnHolder[0] = t;
@@ -1444,18 +1523,18 @@ jobs:
                 if (!cand.isEmpty()) { try { speedLimHolder[0] = Integer.parseInt(cand); } catch (Throwable ignored) {} }
               }
               if (!cdRaw.isEmpty()) {
-                out.add(new NodeItem(cdRaw, idLow, r));
+                out.add(new NodeItem(cdRaw, idLow, clsShort, r));
                 if ((r.top <= maxManeuverY || r.bottom == 0) && turnHolder[0].isEmpty()) {
                   String t = YandexNotificationService.extractTurnWordFromText(cdRaw);
                   if (t.isEmpty()) t = ArrowBitmapClassifier.classifyResourceName(cdRaw);
                   if (!t.isEmpty()) turnHolder[0] = t;
                 }
               }
-              if (!txtRaw.isEmpty() && !isSpeedometerNode) out.add(new NodeItem(txtRaw, idLow, r));
+              if (!txtRaw.isEmpty() && !isSpeedometerNode) out.add(new NodeItem(txtRaw, idLow, clsShort, r));
               for (int i = 0; i < node.getChildCount(); i++) {
                 AccessibilityNodeInfo ch = node.getChild(i);
                 if (ch != null) {
-                  collectNodes(ch, out, speedLimHolder, turnHolder, maxManeuverY, screenW, screenH, depth + 1);
+                  collectNodes(ch, out, dumpLines, speedLimHolder, turnHolder, etaFoundHolder, maxManeuverY, screenW, screenH, depth + 1);
                   ch.recycle();
                 }
               }
@@ -1501,7 +1580,7 @@ jobs:
           EOF
 
           # ------------------------------------------------------------------
-          # 8. MainActivity.java — Панель v4.5 + кнопка Дампа открытого экрана Яндекса
+          # 8. MainActivity.java — Панель v4.6 + отдельное незатираемое окно [DUMP]
           # ------------------------------------------------------------------
           cat << 'EOF' > app/src/main/java/ru/vesta/hudbridge/MainActivity.java
           package ru.vesta.hudbridge;
@@ -1519,7 +1598,7 @@ jobs:
           import android.widget.ScrollView;
           import android.widget.TextView;
           public class MainActivity extends Activity {
-            private TextView statusView, logView;
+            private TextView statusView, logView, dumpView;
             private final Handler handler = new Handler(Looper.getMainLooper());
             @Override
             protected void onCreate(Bundle savedInstanceState) {
@@ -1532,12 +1611,12 @@ jobs:
               root.setOrientation(LinearLayout.VERTICAL);
               root.setPadding(32, 26, 32, 26);
               TextView title = new TextView(this);
-              title.setText("Vesta HUD Bridge v4.5 EXACT-ICONS");
+              title.setText("Vesta HUD Bridge v4.6 FULLSCREEN-FIX");
               title.setTextColor(Color.parseColor("#00E67D"));
               title.setTextSize(21f);
               root.addView(title);
               TextView sub = new TextView(this);
-              sub.setText("Оригинальные иконки Яндекса (48x48 + полосы 24x24) • Быстрый сброс камеры • Глубокий скан экрана");
+              sub.setText("Фикс открытого Яндекса (\\u00A0 + склейка 200+м) • Нет спама [SIGN] • Отдельное окно дампа");
               sub.setTextColor(Color.parseColor("#94A3B8"));
               sub.setTextSize(12.5f);
               sub.setPadding(0, 6, 0, 16);
@@ -1549,7 +1628,7 @@ jobs:
               statusView.setPadding(22, 16, 22, 16);
               root.addView(statusView);
               TextView logHdr = new TextView(this);
-              logHdr.setText("Живой лог ([ICO] / [LBMP] / [SCREEN] / [CAM] / [SIGN] / [DUMP]):");
+              logHdr.setText("Живой лог ([SCREEN] / [ICO] / [LBMP] / [CAM] / [SIGN]):");
               logHdr.setTextColor(Color.parseColor("#00E5FF"));
               logHdr.setTextSize(12.5f);
               logHdr.setPadding(0, 14, 0, 6);
@@ -1567,14 +1646,27 @@ jobs:
               });
               addBtn(root, "🔔 2. Уведомления (вручную)", "#1E293B", v -> startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")));
               addBtn(root, "👁 3. Спец. возможности (вручную)", "#1E293B", v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-              addBtn(root, "🔍 Снять дамп открытого экрана Яндекса (открой Яндекс сразу после нажатия)", "#6D28D9", v -> {
-                UsbSerialManager.getInstance().addLog("[DUMP] Переключитесь на Яндекс.Навигатор...");
+              addBtn(root, "🔍 Снять дамп открытого Яндекса (до 30 узлов в отдельное окно ниже)", "#6D28D9", v -> {
+                UsbSerialManager.getInstance().setDumpText("Ожидание... Переключись на открытый Яндекс.Навигатор с маршрутом на 2 сек.");
                 YandexAccessibilityService.requestOneDump();
               });
-              addBtn(root, "📷 Тест: Знак 40 + Камера 300 м (как в Яндексе)", "#B45309", v -> {
+              addBtn(root, "📷 Тест: Знак 40 + Камера 300 м", "#B45309", v -> {
                 UsbSerialManager.getInstance().sendCameraAlert(this, 300, 40, "TEST");
               });
               addBtn(root, "🧹 Очистить HUD (CLR)", "#991B1B", v -> UsbSerialManager.getInstance().sendYandexPayload(this, "CLR", "TEST"));
+              TextView dumpHdr = new TextView(this);
+              dumpHdr.setText("Отдельное окно дампа открытого Яндекса (не затирается логами):");
+              dumpHdr.setTextColor(Color.parseColor("#C084FC"));
+              dumpHdr.setTextSize(12.5f);
+              dumpHdr.setPadding(0, 16, 0, 6);
+              root.addView(dumpHdr);
+              dumpView = new TextView(this);
+              dumpView.setBackgroundColor(Color.parseColor("#0B0714"));
+              dumpView.setTextColor(Color.parseColor("#E9D5FF"));
+              dumpView.setTypeface(Typeface.MONOSPACE);
+              dumpView.setTextSize(11.5f);
+              dumpView.setPadding(18, 14, 18, 14);
+              root.addView(dumpView);
               scroll.addView(root);
               setContentView(scroll);
               handler.post(updateLoop);
@@ -1606,6 +1698,7 @@ jobs:
                       + "• USB ESP32-S3: " + UsbSerialManager.getInstance().getLastStatus();
                   statusView.setText(info);
                   logView.setText(UsbSerialManager.getInstance().getDebugLog());
+                  dumpView.setText(UsbSerialManager.getInstance().getDumpText());
                 } catch (Throwable ignored) {}
                 handler.postDelayed(this, 600);
               }
@@ -1621,10 +1714,10 @@ jobs:
           gradle assembleDebug --no-daemon
 
       - name: 6. Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk VestaHudBridge-v4.5.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk VestaHudBridge-v4.6.apk
 
       - name: 7. Upload Ready APK to Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: VestaHudBridge-v4.5-APK
-          path: VestaHudBridge-v4.5.apk
+          name: VestaHudBridge-v4.6-APK
+          path: VestaHudBridge-v4.6.apk
