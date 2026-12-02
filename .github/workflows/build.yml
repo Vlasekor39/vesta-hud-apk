@@ -1,4 +1,4 @@
-name: Build VestaHudBridge v4.8 STREET-FIX APK
+name: Build VestaHudBridge v5.0 LSPOSED-MAPKIT APK
 
 on:
   push:
@@ -23,15 +23,17 @@ jobs:
         with:
           gradle-version: '8.4'
 
-      - name: 4. Generate Android Project Files (VestaHudBridge v4.6 FULLSCREEN-FIX)
+      - name: 4. Generate Android Project Files (VestaHudBridge v5.0 LSPOSED-MAPKIT)
         run: |
-          mkdir -p app/src/main/java/ru/vesta/hudbridge
+          mkdir -p app/src/main/java/ru/vesta/hudbridge/xposed
+          mkdir -p app/src/main/assets
           mkdir -p app/src/main/res/xml
           mkdir -p app/src/main/res/values
+          mkdir -p xposed-stub/src/main/java/de/robv/android/xposed/callbacks
 
           cat << 'EOF' > settings.gradle
           rootProject.name = "VestaHudBridge"
-          include ':app'
+          include ':app', ':xposed-stub'
           EOF
 
           cat << 'EOF' > build.gradle
@@ -68,8 +70,8 @@ jobs:
               applicationId "ru.vesta.hudbridge"
               minSdk 24
               targetSdk 33
-              versionCode 48
-              versionName "4.8-STREET-FIX"
+              versionCode 50
+              versionName "5.0-LSPOSED"
             }
             buildTypes {
               debug {
@@ -82,14 +84,99 @@ jobs:
             }
           }
           dependencies {
+            compileOnly project(':xposed-stub')
           }
           EOF
 
           cat << 'EOF' > app/src/main/res/values/strings.xml
           <resources>
-            <string name="app_name">Vesta HUD Bridge v4.8</string>
-            <string name="acc_desc">Передача иконок, полос, камер и знаков Яндекс.Навигатора (в том числе в открытом окне) на проектор Lada Vesta HUD</string>
+            <string name="app_name">Vesta HUD Bridge v5.0</string>
+            <string name="acc_desc">Передача иконок, полос, камер и знаков Яндекс.Навигатора на проектор Lada Vesta HUD</string>
           </resources>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/values/arrays.xml
+          <resources>
+            <string-array name="xposed_scope">
+              <item>ru.yandex.yandexnavi</item>
+              <item>ru.yandex.yandexmaps</item>
+            </string-array>
+          </resources>
+          EOF
+
+          cat << 'EOF' > app/src/main/assets/xposed_init
+          ru.vesta.hudbridge.xposed.YandexMapKitHook
+          EOF
+
+          cat << 'EOF' > xposed-stub/build.gradle
+          plugins {
+            id 'java-library'
+          }
+          java {
+            sourceCompatibility = JavaVersion.VERSION_17
+            targetCompatibility = JavaVersion.VERSION_17
+          }
+          EOF
+
+          cat << 'EOF' > xposed-stub/src/main/java/de/robv/android/xposed/callbacks/XC_LoadPackage.java
+          package de.robv.android.xposed.callbacks;
+          public abstract class XC_LoadPackage {
+            public static final class LoadPackageParam {
+              public String packageName;
+              public String processName;
+              public ClassLoader classLoader;
+            }
+          }
+          EOF
+
+          cat << 'EOF' > xposed-stub/src/main/java/de/robv/android/xposed/IXposedHookLoadPackage.java
+          package de.robv.android.xposed;
+          import de.robv.android.xposed.callbacks.XC_LoadPackage;
+          public interface IXposedHookLoadPackage {
+            void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) throws Throwable;
+          }
+          EOF
+
+          cat << 'EOF' > xposed-stub/src/main/java/de/robv/android/xposed/XC_MethodHook.java
+          package de.robv.android.xposed;
+          import java.lang.reflect.Member;
+          public abstract class XC_MethodHook {
+            protected void beforeHookedMethod(MethodHookParam param) throws Throwable {}
+            protected void afterHookedMethod(MethodHookParam param) throws Throwable {}
+            public static final class MethodHookParam {
+              public Member method;
+              public Object thisObject;
+              public Object[] args;
+              private Object result;
+              public Object getResult() { return result; }
+              public void setResult(Object r) { this.result = r; }
+            }
+          }
+          EOF
+
+          cat << 'EOF' > xposed-stub/src/main/java/de/robv/android/xposed/XposedBridge.java
+          package de.robv.android.xposed;
+          import java.util.Collections;
+          import java.util.Set;
+          public final class XposedBridge {
+            public static void log(String text) {}
+            public static void log(Throwable t) {}
+            public static Set<Object> hookAllMethods(Class<?> hookClass, String methodName, XC_MethodHook callback) {
+              return Collections.emptySet();
+            }
+            public static Set<Object> hookAllConstructors(Class<?> hookClass, XC_MethodHook callback) {
+              return Collections.emptySet();
+            }
+          }
+          EOF
+
+          cat << 'EOF' > xposed-stub/src/main/java/de/robv/android/xposed/XposedHelpers.java
+          package de.robv.android.xposed;
+          public final class XposedHelpers {
+            public static Class<?> findClassIfExists(String className, ClassLoader classLoader) { return null; }
+            public static Object findAndHookMethod(String className, ClassLoader classLoader, String methodName, Object... parameterTypesAndCallback) { return null; }
+            public static Object findAndHookMethod(Class<?> clazz, String methodName, Object... parameterTypesAndCallback) { return null; }
+          }
           EOF
 
           cat << 'EOF' > app/src/main/res/xml/accessibility_service_config.xml
@@ -125,6 +212,10 @@ jobs:
               android:allowBackup="true"
               android:label="@string/app_name"
               android:persistent="true">
+              <meta-data android:name="xposedmodule" android:value="true" />
+              <meta-data android:name="xposeddescription" android:value="Прямой перехват MapKit из Яндекс.Навигатора 31.7.1 на Lada Vesta HUD (включая фон)" />
+              <meta-data android:name="xposedminversion" android:value="82" />
+              <meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />
               <activity
                 android:name=".MainActivity"
                 android:exported="true"
@@ -171,6 +262,14 @@ jobs:
                   android:name="android.accessibilityservice"
                   android:resource="@xml/accessibility_service_config" />
               </service>
+              <receiver
+                android:name=".XposedBridgeReceiver"
+                android:exported="true">
+                <intent-filter>
+                  <action android:name="ru.vesta.hudbridge.XPOSED_NAV" />
+                  <action android:name="ru.vesta.hudbridge.XPOSED_DIAG" />
+                </intent-filter>
+              </receiver>
               <receiver
                 android:name=".BootReceiver"
                 android:exported="true">
@@ -665,6 +764,8 @@ jobs:
             private static volatile boolean routeActiveSent = false;
             private static volatile long lastForegroundYandexMs = 0;
             private static volatile long lastEtaSeenMs = 0;
+            private static volatile long lastXposedRxMs = 0;
+            private static volatile String lastXposedDiag = "LSPosed хук ещё не отчитался. Активируй модуль в LSPosed для ru.yandex.yandexnavi и перезапусти Навигатор.";
             private final LinkedList<String> debugLines = new LinkedList<>();
             public static synchronized UsbSerialManager getInstance() {
               if (instance == null) instance = new UsbSerialManager();
@@ -694,6 +795,10 @@ jobs:
             public static void markEtaSeen() { lastEtaSeenMs = System.currentTimeMillis(); }
             public static boolean isYandexRecentlyForeground() { return (System.currentTimeMillis() - lastForegroundYandexMs) < 3500; }
             public static boolean isEtaRecentlyVisible() { return (System.currentTimeMillis() - lastEtaSeenMs) < 3500; }
+            public static void markXposedActive() { lastXposedRxMs = System.currentTimeMillis(); }
+            public static boolean isXposedActive() { return lastXposedRxMs > 0 && (System.currentTimeMillis() - lastXposedRxMs) < 8000L; }
+            public static void setXposedDiag(String d) { if (d != null && !d.isEmpty()) lastXposedDiag = d; }
+            public static String getXposedDiag() { return lastXposedDiag; }
             public static void markNotifTurn(String turn) {
               if (turn != null && !turn.isEmpty()) { latestNotifTurn = turn; latestNotifTurnMs = System.currentTimeMillis(); }
             }
@@ -832,7 +937,7 @@ jobs:
               sendYandexPayload(ctx, "CAM_CLR", srcTag);
             }
             public synchronized void tickKeepSpeedLimitAlive(Context ctx, long now) {
-              boolean fgOrFresh = isYandexRecentlyForeground() || camActiveSent || (now - cachedSpeedLimitMs < 15000L);
+              boolean fgOrFresh = isXposedActive() || isYandexRecentlyForeground() || camActiveSent || (now - cachedSpeedLimitMs < 15000L);
               if (cachedSpeedLimit >= 20 && fgOrFresh && (routeActiveSent || isEtaRecentlyVisible()) && (now - cachedSpeedLimitMs < 90000L)) {
                 if (now - lastSignSendTime >= 4500L) {
                   sendYandexPayload(ctx, "0 Ограничение " + cachedSpeedLimit, "SIGN_K");
@@ -1067,6 +1172,7 @@ jobs:
               processStatusBarNotification(sbn);
             }
             private void processStatusBarNotification(StatusBarNotification sbn) {
+              if (UsbSerialManager.isXposedActive()) return;
               String pkg = sbn.getPackageName();
               Notification n = sbn.getNotification();
               if (n == null) return;
@@ -1366,6 +1472,7 @@ jobs:
             }
             private void scanNow() {
               lastScanMs = System.currentTimeMillis();
+              if (UsbSerialManager.isXposedActive() && !dumpRequested) return;
               int screenW = 1280, screenH = 720;
               try {
                 DisplayMetrics dm = getResources().getDisplayMetrics();
@@ -1617,6 +1724,583 @@ jobs:
           }
           EOF
 
+
+          # ------------------------------------------------------------------
+          # 7b. XposedBridgeReceiver.java — Приём прямых пакетов от LSPosed-хука внутри Яндекса
+          # ------------------------------------------------------------------
+          cat << 'EOF' > app/src/main/java/ru/vesta/hudbridge/XposedBridgeReceiver.java
+          package ru.vesta.hudbridge;
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+          public class XposedBridgeReceiver extends BroadcastReceiver {
+            public static final String ACTION_NAV  = "ru.vesta.hudbridge.XPOSED_NAV";
+            public static final String ACTION_DIAG = "ru.vesta.hudbridge.XPOSED_DIAG";
+            @Override
+            public void onReceive(Context ctx, Intent intent) {
+              if (intent == null || intent.getAction() == null) return;
+              HudKeepAliveService.ensureStarted(ctx);
+              String act = intent.getAction();
+              UsbSerialManager usb = UsbSerialManager.getInstance();
+              if (ACTION_DIAG.equals(act)) {
+                String msg = intent.getStringExtra("diag");
+                if (msg != null && !msg.isEmpty()) {
+                  UsbSerialManager.setXposedDiag(msg);
+                  usb.setDumpText(msg);
+                  usb.addLog("[XP_DIAG] " + (msg.length() > 80 ? msg.substring(0, 80) : msg));
+                }
+                return;
+              }
+              if (!ACTION_NAV.equals(act)) return;
+              UsbSerialManager.markXposedActive();
+              String kind = intent.getStringExtra("kind");
+              if (kind == null) return;
+              switch (kind) {
+                case "NAV": {
+                  int distM = intent.getIntExtra("distM", -1);
+                  String distStr = intent.getStringExtra("distStr");
+                  String turn = intent.getStringExtra("turn");
+                  String street = intent.getStringExtra("street");
+                  if (distStr == null || distStr.isEmpty()) {
+                    distStr = (distM >= 1000) ? String.format(java.util.Locale.US, "%.1f км", distM / 1000.0f)
+                        : (Math.max(10, distM) + " м");
+                  }
+                  UsbSerialManager.markRouteSeen(distM);
+                  StringBuilder sb = new StringBuilder(distStr);
+                  if (turn != null && !turn.isEmpty()) {
+                    UsbSerialManager.rememberTurn(turn);
+                    sb.append(" ").append(turn);
+                  }
+                  if (street != null && !street.isEmpty() && !street.equalsIgnoreCase(turn)) {
+                    sb.append(" ").append(street);
+                  }
+                  usb.sendYandexPayload(ctx, sb.toString(), "XPOSED");
+                  break;
+                }
+                case "LANES": {
+                  String lanes = intent.getStringExtra("lanes");
+                  if (lanes == null || lanes.isEmpty() || "-".equals(lanes)) usb.clearRealLanes(ctx);
+                  else usb.sendRealLanes(ctx, lanes);
+                  break;
+                }
+                case "SIGN": {
+                  int lim = intent.getIntExtra("limit", 0);
+                  if (lim >= 20 && lim <= 130) usb.updateSpeedLimit(ctx, lim, "XP_SIGN");
+                  break;
+                }
+                case "CAM": {
+                  int distM = intent.getIntExtra("distM", 0);
+                  int lim = intent.getIntExtra("limit", 0);
+                  if (distM > 0 || lim > 0) usb.sendCameraAlert(ctx, distM, lim, "XP_CAM");
+                  else usb.sendCameraClear(ctx, "XP_CAM");
+                  break;
+                }
+                case "CLR": {
+                  usb.sendYandexPayload(ctx, "CLR", "XPOSED");
+                  break;
+                }
+              }
+            }
+          }
+          EOF
+
+          # ------------------------------------------------------------------
+          # 7c. YandexMapKitHook.java — LSPosed-модуль прямого перехвата MapKit внутри ru.yandex.yandexnavi
+          # ------------------------------------------------------------------
+          cat << 'EOF' > app/src/main/java/ru/vesta/hudbridge/xposed/YandexMapKitHook.java
+          package ru.vesta.hudbridge.xposed;
+          import android.app.Application;
+          import android.content.Context;
+          import android.content.Intent;
+          import de.robv.android.xposed.IXposedHookLoadPackage;
+          import de.robv.android.xposed.XC_MethodHook;
+          import de.robv.android.xposed.XposedBridge;
+          import de.robv.android.xposed.XposedHelpers;
+          import de.robv.android.xposed.callbacks.XC_LoadPackage;
+          import java.lang.reflect.Method;
+          import java.util.Collection;
+          import java.util.Collections;
+          import java.util.HashSet;
+          import java.util.List;
+          import java.util.Locale;
+          import java.util.Set;
+
+          public class YandexMapKitHook implements IXposedHookLoadPackage {
+            private static final String BRIDGE_PKG = "ru.vesta.hudbridge";
+            private static final String ACTION_NAV  = "ru.vesta.hudbridge.XPOSED_NAV";
+            private static final String ACTION_DIAG = "ru.vesta.hudbridge.XPOSED_DIAG";
+
+            private static volatile Context appCtx;
+            private static volatile Object lastWindshield;
+            private static volatile Object lastGuidance;
+            private static final Set<String> hookedListenerClasses = Collections.synchronizedSet(new HashSet<>());
+            private static volatile long lastPollMs = 0;
+            private static volatile boolean diagSent = false;
+
+            @Override
+            public void handleLoadPackage(final XC_LoadPackage.LoadPackageParam lpparam) {
+              if (lpparam == null || lpparam.packageName == null) return;
+              if (!"ru.yandex.yandexnavi".equals(lpparam.packageName)
+                  && !"ru.yandex.yandexmaps".equals(lpparam.packageName)) return;
+
+              XposedBridge.log("[VestaHUD-XP] Loaded into " + lpparam.packageName + " (" + lpparam.processName + ")");
+
+              try {
+                XposedHelpers.findAndHookMethod(Application.class, "onCreate", new XC_MethodHook() {
+                  @Override
+                  protected void afterHookedMethod(MethodHookParam param) {
+                    appCtx = (Context) param.thisObject;
+                    if (!diagSent) {
+                      diagSent = true;
+                      probeAndHookMapKit(lpparam.classLoader, lpparam.packageName);
+                    }
+                  }
+                });
+              } catch (Throwable t) {
+                XposedBridge.log("[VestaHUD-XP] Application.onCreate hook err: " + t);
+              }
+            }
+
+            private void probeAndHookMapKit(ClassLoader cl, String pkg) {
+              StringBuilder diag = new StringBuilder();
+              diag.append("LSPosed v5.0 подключён к ").append(pkg).append("\n");
+
+              String[] windshieldCandidates = new String[]{
+                  "com.yandex.mapkit.navigation.automotive.internal.WindshieldBinding",
+                  "com.yandex.mapkit.navigation.automotive.Windshield",
+                  "com.yandex.mapkit.navigation.guidance_camera.Windshield",
+                  "com.yandex.navikit.guidance.Windshield"
+              };
+              int wsHooked = 0;
+              for (String cn : windshieldCandidates) {
+                Class<?> c = XposedHelpers.findClassIfExists(cn, cl);
+                if (c != null) {
+                  diag.append("• Найден: ").append(cn).append("\n");
+                  hookWindshieldClass(c, diag);
+                  wsHooked++;
+                }
+              }
+
+              String[] guidanceCandidates = new String[]{
+                  "com.yandex.mapkit.navigation.automotive.internal.GuidanceBinding",
+                  "com.yandex.mapkit.navigation.automotive.Guidance",
+                  "com.yandex.mapkit.navigation.automotive.internal.NavigationBinding",
+                  "com.yandex.mapkit.navigation.automotive.Navigation",
+                  "com.yandex.navikit.guidance.internal.GuidanceBinding",
+                  "com.yandex.navikit.guidance.Guidance"
+              };
+              int gHooked = 0;
+              for (String cn : guidanceCandidates) {
+                Class<?> c = XposedHelpers.findClassIfExists(cn, cl);
+                if (c != null) {
+                  diag.append("• Найден: ").append(cn).append("\n");
+                  hookGuidanceClass(c, diag);
+                  gHooked++;
+                }
+              }
+
+              if (wsHooked == 0 && gHooked == 0) {
+                diag.append("⚠ Стандартные классы MapKit не найдены по прямым именам — пришли этот текст для точной подгонки под 31.7.1!\n");
+              } else {
+                diag.append("✓ Хуки установлены (Windshield=").append(wsHooked).append(", Guidance=").append(gHooked).append("). Запусти маршрут!\n");
+              }
+              sendDiag(diag.toString());
+            }
+
+            private void hookWindshieldClass(Class<?> cls, StringBuilder diag) {
+              try {
+                XposedBridge.hookAllMethods(cls, "addListener", new XC_MethodHook() {
+                  @Override
+                  protected void beforeHookedMethod(MethodHookParam param) {
+                    lastWindshield = param.thisObject;
+                    if (param.args != null && param.args.length > 0 && param.args[0] != null) {
+                      hookWindshieldListener(param.args[0].getClass());
+                    }
+                    readWindshieldSafe(param.thisObject);
+                  }
+                });
+                XposedBridge.hookAllMethods(cls, "getManoeuvres", new XC_MethodHook() {
+                  @Override
+                  protected void afterHookedMethod(MethodHookParam param) {
+                    lastWindshield = param.thisObject;
+                    processManoeuvresList(param.getResult());
+                  }
+                });
+                XposedBridge.hookAllMethods(cls, "getLaneSigns", new XC_MethodHook() {
+                  @Override
+                  protected void afterHookedMethod(MethodHookParam param) {
+                    lastWindshield = param.thisObject;
+                    processLaneSignsList(param.getResult());
+                  }
+                });
+                XposedBridge.hookAllMethods(cls, "getRoadEvents", new XC_MethodHook() {
+                  @Override
+                  protected void afterHookedMethod(MethodHookParam param) {
+                    lastWindshield = param.thisObject;
+                    processRoadEventsList(param.getResult());
+                  }
+                });
+              } catch (Throwable t) {
+                diag.append("  err ").append(cls.getSimpleName()).append(": ").append(t.getMessage()).append("\n");
+              }
+            }
+
+            private void hookWindshieldListener(Class<?> listenerCls) {
+              if (listenerCls == null) return;
+              String key = "WS:" + listenerCls.getName();
+              if (!hookedListenerClasses.add(key)) return;
+              String[] callbacks = new String[]{
+                  "onManoeuvresChanged", "onLaneSignsChanged", "onRoadEventsChanged", "onDirectionSignChanged"
+              };
+              for (String cb : callbacks) {
+                try {
+                  XposedBridge.hookAllMethods(listenerCls, cb, new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                      if (lastWindshield != null) readWindshieldSafe(lastWindshield);
+                    }
+                  });
+                } catch (Throwable ignored) {}
+              }
+            }
+
+            private void hookGuidanceClass(Class<?> cls, StringBuilder diag) {
+              try {
+                XposedBridge.hookAllMethods(cls, "addListener", new XC_MethodHook() {
+                  @Override
+                  protected void beforeHookedMethod(MethodHookParam param) {
+                    lastGuidance = param.thisObject;
+                    if (param.args != null && param.args.length > 0 && param.args[0] != null) {
+                      hookGuidanceListener(param.args[0].getClass());
+                    }
+                  }
+                });
+                XposedBridge.hookAllMethods(cls, "getSpeedLimit", new XC_MethodHook() {
+                  @Override
+                  protected void afterHookedMethod(MethodHookParam param) {
+                    lastGuidance = param.thisObject;
+                    processSpeedLimitObject(param.getResult());
+                  }
+                });
+                XposedBridge.hookAllMethods(cls, "getWindshield", new XC_MethodHook() {
+                  @Override
+                  protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.getResult() != null) {
+                      lastWindshield = param.getResult();
+                      hookWindshieldClass(param.getResult().getClass(), new StringBuilder());
+                    }
+                  }
+                });
+              } catch (Throwable t) {
+                diag.append("  err ").append(cls.getSimpleName()).append(": ").append(t.getMessage()).append("\n");
+              }
+            }
+
+            private void hookGuidanceListener(Class<?> listenerCls) {
+              if (listenerCls == null) return;
+              String key = "GD:" + listenerCls.getName();
+              if (!hookedListenerClasses.add(key)) return;
+              String[] callbacks = new String[]{
+                  "onLocationChanged", "onSpeedLimitUpdated", "onSpeedLimitStatusUpdated",
+                  "onCurrentRouteChanged", "onRouteFinished", "onRouteLost", "onFastestAlternativeChanged"
+              };
+              for (final String cb : callbacks) {
+                try {
+                  XposedBridge.hookAllMethods(listenerCls, cb, new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                      if ("onRouteFinished".equals(cb)) {
+                        sendClr();
+                        return;
+                      }
+                      long now = System.currentTimeMillis();
+                      if (now - lastPollMs < 220) return;
+                      lastPollMs = now;
+                      if (lastGuidance != null) {
+                        Object sl = callNoArg(lastGuidance, "getSpeedLimit");
+                        if (sl != null) processSpeedLimitObject(sl);
+                        if (lastWindshield == null) {
+                          Object ws = callNoArg(lastGuidance, "getWindshield");
+                          if (ws != null) lastWindshield = ws;
+                        }
+                      }
+                      if (lastWindshield != null) readWindshieldSafe(lastWindshield);
+                    }
+                  });
+                } catch (Throwable ignored) {}
+              }
+            }
+
+            private void readWindshieldSafe(Object ws) {
+              if (ws == null) return;
+              try { processManoeuvresList(callNoArg(ws, "getManoeuvres")); } catch (Throwable ignored) {}
+              try { processLaneSignsList(callNoArg(ws, "getLaneSigns")); } catch (Throwable ignored) {}
+              try { processRoadEventsList(callNoArg(ws, "getRoadEvents")); } catch (Throwable ignored) {}
+            }
+
+            private void processManoeuvresList(Object listObj) {
+              if (!(listObj instanceof List)) return;
+              List<?> list = (List<?>) listObj;
+              if (list.isEmpty()) return;
+              Object first = list.get(0);
+              if (first == null) return;
+
+              Object details = callNoArg(first, "getDetails");
+              Object actionObj = (details != null) ? callNoArg(details, "getAction") : callNoArg(first, "getAction");
+              String actionName = (actionObj != null) ? actionObj.toString().toUpperCase(Locale.US) : "";
+
+              int roundExit = 0;
+              Object exitNum = (details != null) ? callNoArg(details, "getRoundaboutExitNumber") : null;
+              if (exitNum instanceof Number) roundExit = ((Number) exitNum).intValue();
+
+              String turn = mapActionToRussian(actionName, roundExit);
+
+              String street = "";
+              Object roadName = (details != null) ? callNoArg(details, "getNextRoadName") : null;
+              if (roadName == null && details != null) roadName = callNoArg(details, "getLandmark");
+              if (roadName != null) street = roadName.toString().trim();
+
+              int distM = extractDistanceMeters(first);
+              if (distM < 0 && details != null) distM = extractDistanceMeters(details);
+
+              String distStr = (distM >= 1000)
+                  ? String.format(Locale.US, "%.1f км", distM / 1000.0f)
+                  : ((distM >= 0 ? distM : 50) + " м");
+
+              Intent i = new Intent(ACTION_NAV);
+              i.setPackage(BRIDGE_PKG);
+              i.putExtra("kind", "NAV");
+              i.putExtra("distM", distM);
+              i.putExtra("distStr", distStr);
+              i.putExtra("turn", turn);
+              i.putExtra("street", street);
+              sendBridgeIntent(i);
+            }
+
+            private void processLaneSignsList(Object listObj) {
+              if (!(listObj instanceof List)) return;
+              List<?> list = (List<?>) listObj;
+              if (list.isEmpty()) {
+                sendLanes("-");
+                return;
+              }
+              Object first = list.get(0);
+              int distM = extractDistanceMeters(first);
+              if (distM > 600) {
+                sendLanes("-");
+                return;
+              }
+              Object laneSign = callNoArg(first, "getLaneSign");
+              Object lanesObj = (laneSign != null) ? callNoArg(laneSign, "getLanes") : callNoArg(first, "getLanes");
+              if (!(lanesObj instanceof List)) return;
+              List<?> lanes = (List<?>) lanesObj;
+              if (lanes.isEmpty()) {
+                sendLanes("-");
+                return;
+              }
+              StringBuilder sb = new StringBuilder();
+              int count = Math.min(lanes.size(), 6);
+              for (int idx = 0; idx < count; idx++) {
+                Object lane = lanes.get(idx);
+                if (lane == null) continue;
+                Object dirsObj = callNoArg(lane, "getDirections");
+                Object hlDir = callNoArg(lane, "getHighlightedDirection");
+                boolean active = (hlDir != null);
+                String tok = mapLaneDirections(dirsObj, hlDir);
+                if (tok.isEmpty()) continue;
+                if (sb.length() > 0) sb.append('|');
+                sb.append(tok);
+                if (active) sb.append('*');
+              }
+              sendLanes(sb.length() > 0 ? sb.toString() : "-");
+            }
+
+            private void processRoadEventsList(Object listObj) {
+              if (!(listObj instanceof List)) return;
+              List<?> list = (List<?>) listObj;
+              int bestCamDist = Integer.MAX_VALUE;
+              int bestCamLim = 0;
+              for (Object item : list) {
+                if (item == null) continue;
+                Object ev = callNoArg(item, "getEvent");
+                if (ev == null) ev = item;
+                Object tagsObj = callNoArg(ev, "getTags");
+                boolean isCam = false;
+                if (tagsObj instanceof Collection) {
+                  for (Object tag : (Collection<?>) tagsObj) {
+                    if (tag == null) continue;
+                    String ts = tag.toString().toUpperCase(Locale.US);
+                    if (ts.contains("SPEED_CONTROL") || ts.contains("LANE_CONTROL") || ts.contains("CROSS_ROAD_CONTROL")
+                        || ts.contains("ROAD_MARKING_CONTROL") || ts.contains("MOBILE_CONTROL") || ts.contains("CAMERA") || ts.contains("POLICE")) {
+                      isCam = true;
+                      break;
+                    }
+                  }
+                }
+                if (!isCam) continue;
+                int distM = extractDistanceMeters(item);
+                if (distM <= 0 || distM > 1200) continue;
+                if (distM < bestCamDist) {
+                  bestCamDist = distM;
+                  Object sl = callNoArg(ev, "getSpeedLimit");
+                  bestCamLim = parseSpeedLimitKmh(sl);
+                }
+              }
+              Intent i = new Intent(ACTION_NAV);
+              i.setPackage(BRIDGE_PKG);
+              i.putExtra("kind", "CAM");
+              if (bestCamDist < Integer.MAX_VALUE) {
+                i.putExtra("distM", bestCamDist);
+                i.putExtra("limit", bestCamLim);
+              } else {
+                i.putExtra("distM", 0);
+                i.putExtra("limit", 0);
+              }
+              sendBridgeIntent(i);
+            }
+
+            private void processSpeedLimitObject(Object slObj) {
+              int kmh = parseSpeedLimitKmh(slObj);
+              if (kmh >= 20 && kmh <= 130) {
+                Intent i = new Intent(ACTION_NAV);
+                i.setPackage(BRIDGE_PKG);
+                i.putExtra("kind", "SIGN");
+                i.putExtra("limit", kmh);
+                sendBridgeIntent(i);
+              }
+            }
+
+            private static int parseSpeedLimitKmh(Object slObj) {
+              if (slObj == null) return 0;
+              if (slObj instanceof Number) {
+                double v = ((Number) slObj).doubleValue();
+                int kmh = (v > 0 && v <= 42.0) ? (int) Math.round(v * 3.6) : (int) Math.round(v);
+                return roundToTen(kmh);
+              }
+              Object val = callNoArg(slObj, "getValue");
+              if (val instanceof Number) {
+                double v = ((Number) val).doubleValue();
+                int kmh = (v > 0 && v <= 42.0) ? (int) Math.round(v * 3.6) : (int) Math.round(v);
+                return roundToTen(kmh);
+              }
+              Object txt = callNoArg(slObj, "getText");
+              if (txt != null) {
+                String digits = txt.toString().replaceAll("[^0-9]", "");
+                if (!digits.isEmpty()) {
+                  try { return roundToTen(Integer.parseInt(digits)); } catch (Throwable ignored) {}
+                }
+              }
+              return 0;
+            }
+
+            private static int roundToTen(int v) {
+              if (v < 15 || v > 135) return 0;
+              return ((v + 5) / 10) * 10;
+            }
+
+            private static int extractDistanceMeters(Object obj) {
+              if (obj == null) return -1;
+              String[] getters = new String[]{"getDistance", "getDistanceToEvent", "getPosition"};
+              for (String g : getters) {
+                Object r = callNoArg(obj, g);
+                if (r instanceof Number) return (int) Math.round(((Number) r).doubleValue());
+                if (r != null) {
+                  Object v = callNoArg(r, "getValue");
+                  if (v instanceof Number) return (int) Math.round(((Number) v).doubleValue());
+                  Object dp = callNoArg(r, "getDistance");
+                  if (dp instanceof Number) return (int) Math.round(((Number) dp).doubleValue());
+                }
+              }
+              return -1;
+            }
+
+            private static String mapActionToRussian(String a, int roundExit) {
+              if (a.contains("FINISH") || a.contains("WAYPOINT")) return "Почти на месте";
+              if (a.contains("ROUNDABOUT")) {
+                if (roundExit >= 1 && roundExit <= 4) return "Кольцо_" + roundExit;
+                return "Кольцо_0";
+              }
+              if (a.contains("UTURN_RIGHT")) return "Разворот направо";
+              if (a.contains("UTURN")) return "Разворот налево";
+              if (a.contains("HARD_LEFT")) return "Круто налево";
+              if (a.contains("HARD_RIGHT")) return "Круто направо";
+              if (a.contains("EXIT_LEFT") || a.contains("FORK_LEFT")) return "Съезд налево";
+              if (a.contains("EXIT_RIGHT") || a.contains("FORK_RIGHT")) return "Съезд направо";
+              if (a.contains("SLIGHT_LEFT")) return "Левее";
+              if (a.contains("SLIGHT_RIGHT")) return "Правее";
+              if (a.contains("LEFT")) return "Налево";
+              if (a.contains("RIGHT")) return "Направо";
+              return "Прямо";
+            }
+
+            private static String mapLaneDirections(Object dirsObj, Object hlDir) {
+              boolean s = false, l = false, r = false, u = false;
+              if (dirsObj instanceof Collection) {
+                for (Object d : (Collection<?>) dirsObj) {
+                  if (d == null) continue;
+                  String ds = d.toString().toUpperCase(Locale.US);
+                  if (ds.contains("180")) u = true;
+                  else if (ds.contains("LEFT")) l = true;
+                  else if (ds.contains("RIGHT")) r = true;
+                  else if (ds.contains("STRAIGHT")) s = true;
+                }
+              }
+              if (!s && !l && !r && !u && hlDir != null) {
+                String ds = hlDir.toString().toUpperCase(Locale.US);
+                if (ds.contains("180")) u = true;
+                else if (ds.contains("LEFT")) l = true;
+                else if (ds.contains("RIGHT")) r = true;
+                else s = true;
+              }
+              if (u) return "U";
+              StringBuilder sb = new StringBuilder();
+              if (l) sb.append('L');
+              if (s) sb.append('S');
+              if (r) sb.append('R');
+              return sb.length() > 0 ? sb.toString() : "S";
+            }
+
+            private static Object callNoArg(Object target, String methodName) {
+              if (target == null) return null;
+              try {
+                Method m = target.getClass().getMethod(methodName);
+                m.setAccessible(true);
+                return m.invoke(target);
+              } catch (Throwable ignored) {
+                return null;
+              }
+            }
+
+            private void sendLanes(String lanes) {
+              Intent i = new Intent(ACTION_NAV);
+              i.setPackage(BRIDGE_PKG);
+              i.putExtra("kind", "LANES");
+              i.putExtra("lanes", lanes);
+              sendBridgeIntent(i);
+            }
+
+            private void sendClr() {
+              Intent i = new Intent(ACTION_NAV);
+              i.setPackage(BRIDGE_PKG);
+              i.putExtra("kind", "CLR");
+              sendBridgeIntent(i);
+            }
+
+            private void sendDiag(String text) {
+              Intent i = new Intent(ACTION_DIAG);
+              i.setPackage(BRIDGE_PKG);
+              i.putExtra("diag", text);
+              sendBridgeIntent(i);
+            }
+
+            private void sendBridgeIntent(Intent i) {
+              Context c = appCtx;
+              if (c == null) return;
+              try { c.sendBroadcast(i); } catch (Throwable ignored) {}
+            }
+          }
+          EOF
+
           # ------------------------------------------------------------------
           # 8. MainActivity.java — Панель v4.6 + отдельное незатираемое окно [DUMP]
           # ------------------------------------------------------------------
@@ -1649,12 +2333,12 @@ jobs:
               root.setOrientation(LinearLayout.VERTICAL);
               root.setPadding(32, 26, 32, 26);
               TextView title = new TextView(this);
-              title.setText("Vesta HUD Bridge v4.8 STREET-FIX");
+              title.setText("Vesta HUD Bridge v5.0 LSPOSED");
               title.setTextColor(Color.parseColor("#00E67D"));
               title.setTextSize(21f);
               root.addView(title);
               TextView sub = new TextView(this);
-              sub.setText("Фикс открытого Яндекса (\\u00A0 + склейка 200+м) • Нет спама [SIGN] • Отдельное окно дампа");
+              sub.setText("Прямой перехват MapKit через LSPosed (включая фон) + резервный мост");
               sub.setTextColor(Color.parseColor("#94A3B8"));
               sub.setTextSize(12.5f);
               sub.setPadding(0, 6, 0, 16);
@@ -1730,6 +2414,7 @@ jobs:
                   String info = "Статус служб на Teyes CC3:\n"
                       + "• Чтение экрана (Accessibility): " + (accOk ? "✅ ВКЛЮЧЕНА" : "❌ ВЫКЛ") + "\n"
                       + "• Перехват шторки (Notifications): " + (notOk ? "✅ ВКЛЮЧЕНА" : "❌ ВЫКЛ") + "\n"
+                      + "• LSPosed MapKit-хук: " + (UsbSerialManager.isXposedActive() ? "✅ АКТИВЕН (ЖИВОЙ ПОТОК)" : "⏳ ОЖИДАНИЕ ЯНДЕКСА") + "\n"
                       + "• KeepAlive (300мс + WakeLock): " + (HudKeepAliveService.isRunning() ? "✅ РАБОТАЕТ" : "⏳ ЗАПУСК") + "\n"
                       + "• Реальные полосы: " + (lanes.isEmpty() ? "нет" : lanes) + "\n"
                       + "• Знак скорости: " + (lim > 0 ? (lim + " км/ч") : "нет") + "\n"
@@ -1752,10 +2437,10 @@ jobs:
           gradle assembleDebug --no-daemon
 
       - name: 6. Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk VestaHudBridge-v4.8.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk VestaHudBridge-v5.0-LSPosed.apk
 
       - name: 7. Upload Ready APK to Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: VestaHudBridge-v4.8-APK
-          path: VestaHudBridge-v4.8.apk
+          name: VestaHudBridge-v5.0-LSPosed-APK
+          path: VestaHudBridge-v5.0-LSPosed.apk
