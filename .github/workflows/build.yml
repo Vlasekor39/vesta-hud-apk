@@ -1,4 +1,4 @@
-name: Build VestaHudBridge v4.7 BUGFIX APK
+name: Build VestaHudBridge v4.8 STREET-FIX APK
 
 on:
   push:
@@ -68,8 +68,8 @@ jobs:
               applicationId "ru.vesta.hudbridge"
               minSdk 24
               targetSdk 33
-              versionCode 47
-              versionName "4.7-BUGFIX"
+              versionCode 48
+              versionName "4.8-STREET-FIX"
             }
             buildTypes {
               debug {
@@ -87,7 +87,7 @@ jobs:
 
           cat << 'EOF' > app/src/main/res/values/strings.xml
           <resources>
-            <string name="app_name">Vesta HUD Bridge v4.7</string>
+            <string name="app_name">Vesta HUD Bridge v4.8</string>
             <string name="acc_desc">Передача иконок, полос, камер и знаков Яндекс.Навигатора (в том числе в открытом окне) на проектор Lada Vesta HUD</string>
           </resources>
           EOF
@@ -1113,10 +1113,12 @@ jobs:
                 if (m.find()) {
                   if (distPart.isEmpty()) {
                     distPart = m.group(1).replace(',', '.') + " " + m.group(2).toLowerCase();
-                    String after = cleanT.substring(m.end()).trim();
-                    if (after.length() >= 2 && streetPart.isEmpty() && !isEtaOrSystemLine(after.toLowerCase())) streetPart = after;
                   }
                   if (isPureDist) continue;
+                  String after = cleanT.substring(m.end()).replaceAll("^[\\s,·•|\\-]+", "").trim();
+                  if (after.length() >= 2 && streetPart.isEmpty() && !isEtaOrSystemLine(after.toLowerCase()) && !after.equalsIgnoreCase("карта")) {
+                    streetPart = after;
+                  }
                 } else if (streetPart.isEmpty() && cleanT.length() >= 2 && !UsbSerialManager.isCameraText(low) && !low.equals("карта")) {
                   streetPart = cleanT;
                 }
@@ -1647,7 +1649,7 @@ jobs:
               root.setOrientation(LinearLayout.VERTICAL);
               root.setPadding(32, 26, 32, 26);
               TextView title = new TextView(this);
-              title.setText("Vesta HUD Bridge v4.7 BUGFIX");
+              title.setText("Vesta HUD Bridge v4.8 STREET-FIX");
               title.setTextColor(Color.parseColor("#00E67D"));
               title.setTextSize(21f);
               root.addView(title);
@@ -1750,10 +1752,10 @@ jobs:
           gradle assembleDebug --no-daemon
 
       - name: 6. Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk VestaHudBridge-v4.7.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk VestaHudBridge-v4.8.apk
 
       - name: 7. Upload Ready APK to Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: VestaHudBridge-v4.7-APK
-          path: VestaHudBridge-v4.7.apk
+          name: VestaHudBridge-v4.8-APK
+          path: VestaHudBridge-v4.8.apk
