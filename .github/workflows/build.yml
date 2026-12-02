@@ -1,4 +1,4 @@
-name: Build VestaHudBridge v4.6 FULLSCREEN-FIX APK
+name: Build VestaHudBridge v4.7 BUGFIX APK
 
 on:
   push:
@@ -68,8 +68,8 @@ jobs:
               applicationId "ru.vesta.hudbridge"
               minSdk 24
               targetSdk 33
-              versionCode 46
-              versionName "4.6-FULLSCREEN-FIX"
+              versionCode 47
+              versionName "4.7-BUGFIX"
             }
             buildTypes {
               debug {
@@ -87,7 +87,7 @@ jobs:
 
           cat << 'EOF' > app/src/main/res/values/strings.xml
           <resources>
-            <string name="app_name">Vesta HUD Bridge v4.6</string>
+            <string name="app_name">Vesta HUD Bridge v4.7</string>
             <string name="acc_desc">Передача иконок, полос, камер и знаков Яндекс.Навигатора (в том числе в открытом окне) на проектор Lada Vesta HUD</string>
           </resources>
           EOF
@@ -544,8 +544,8 @@ jobs:
                     if (normY < 26.0 && normX < 38.0) topLeftArch++;
                     if (normY < 26.0 && normX > 62.0) topRightArch++;
                     if (normY < 24.0 && normX >= 32.0 && normX <= 68.0) topMidArch++;
-                    if (normX < 38.0 && normY > 66.0) leftDeep++;
-                    if (normX > 62.0 && normY > 66.0) rightDeep++;
+                    if (normX < 38.0 && normY > 52.0) leftDeep++;
+                    if (normX > 62.0 && normY > 52.0) rightDeep++;
                     if (normX > 38.0 && normX < 62.0 && normY > 38.0 && normY < 72.0) midHole++;
                     if (normY > 86.0 && normX > 55.0) botRight++;
                     if (normY > 86.0 && normX < 45.0) botLeft++;
@@ -555,10 +555,25 @@ jobs:
                   }
                 }
                 double aspect = (double) spanX / (double) spanY;
-                if (aspect > 0.78 && aspect < 1.25 && midHole < totalFg * 0.06 && ringBand > totalFg * 0.58 && topMidArch > 6 && botLeft > 4 && botRight > 4) {
-                  res.turnName = "Кольцо_0"; res.token = "S"; return res;
+                if (aspect > 0.76 && aspect < 1.28 && midHole < totalFg * 0.08 && ringBand > totalFg * 0.52 && topMidArch > 6 && botLeft > 4 && botRight > 4) {
+                  int extR = 0, extT = 0, extL = 0;
+                  for (int y = minY; y <= maxY; y++) {
+                    double ny = (y - minY) * 100.0 / Math.max(1, spanY);
+                    for (int x = minX; x <= maxX; x++) {
+                      if (!fg[y][x]) continue;
+                      double nx = (x - minX) * 100.0 / Math.max(1, spanX);
+                      if (nx > 82.0 && ny > 25.0 && ny < 75.0) extR++;
+                      if (ny < 18.0 && nx > 28.0 && nx < 72.0) extT++;
+                      if (nx < 18.0 && ny > 25.0 && ny < 75.0) extL++;
+                    }
+                  }
+                  if (extR > extT + 6 && extR > extL + 6) res.turnName = "Кольцо_1";
+                  else if (extT > extR + 4 && extT > extL + 4) res.turnName = "Кольцо_2";
+                  else if (extL > extT + 6 && extL > extR + 6) res.turnName = "Кольцо_3";
+                  else res.turnName = "Кольцо_0";
+                  res.token = "S"; return res;
                 }
-                if (topLeftArch > 6 && topRightArch > 6 && topMidArch > 8 && leftDeep > 12 && rightDeep > 12 && midHole < totalFg * 0.07) {
+                if (topLeftArch > 5 && topRightArch > 5 && topMidArch > 6 && leftDeep > 8 && rightDeep > 8 && midHole < totalFg * 0.12) {
                   res.turnName = (botRight >= botLeft) ? "Разворот налево" : "Разворот направо"; res.token = "U"; return res;
                 }
                 double stemX = (stemCount > 4) ? (stemXSum / stemCount) : cx;
@@ -781,6 +796,13 @@ jobs:
               latestRealLanes = lanesStr;
               sendYandexPayload(ctx, "LANES " + lanesStr, "LANES");
             }
+            public synchronized void clearRealLanes(Context ctx) {
+              if (latestRealLanes.isEmpty() && lastLaneBmpCrc == 0) return;
+              latestRealLanes = "";
+              lastLanesPacket = "";
+              lastLaneBmpCrc = 0;
+              sendYandexPayload(ctx, "LANES_CLR", "LANES_CLR");
+            }
             public synchronized void updateSpeedLimit(Context ctx, int limit, String srcTag) {
               if (limit < 20 || limit > 130 || (limit % 10 != 0)) return;
               cachedSpeedLimit = limit;
@@ -810,7 +832,8 @@ jobs:
               sendYandexPayload(ctx, "CAM_CLR", srcTag);
             }
             public synchronized void tickKeepSpeedLimitAlive(Context ctx, long now) {
-              if (cachedSpeedLimit >= 20 && (routeActiveSent || isEtaRecentlyVisible()) && (now - cachedSpeedLimitMs < 90000L)) {
+              boolean fgOrFresh = isYandexRecentlyForeground() || camActiveSent || (now - cachedSpeedLimitMs < 15000L);
+              if (cachedSpeedLimit >= 20 && fgOrFresh && (routeActiveSent || isEtaRecentlyVisible()) && (now - cachedSpeedLimitMs < 90000L)) {
                 if (now - lastSignSendTime >= 4500L) {
                   sendYandexPayload(ctx, "0 Ограничение " + cachedSpeedLimit, "SIGN_K");
                 }
@@ -840,7 +863,7 @@ jobs:
               String clean = normalizeSpaces(rawBody.replace(";", ""));
               if (clean.length() < 2) return;
               boolean isClear = "CLR".equalsIgnoreCase(clean);
-              boolean isCamClr = "CAM_CLR".equalsIgnoreCase(clean);
+              boolean isCamClr = "CAM_CLR".equalsIgnoreCase(clean) || "LANES_CLR".equalsIgnoreCase(clean);
               if (isClear) {
                 clearTurnMemory();
                 cachedSpeedLimit = 0;
@@ -1086,15 +1109,20 @@ jobs:
                 String turnInT = extractTurnWordFromText(cleanT);
                 if (!turnInT.isEmpty() && textTurn.isEmpty()) textTurn = turnInT;
                 Matcher m = DIST_PAT.matcher(cleanT);
-                if (m.find() && distPart.isEmpty()) {
-                  distPart = m.group(1).replace(',', '.') + " " + m.group(2).toLowerCase();
-                  String after = cleanT.substring(m.end()).trim();
-                  if (after.length() >= 2 && streetPart.isEmpty() && !isEtaOrSystemLine(after.toLowerCase())) streetPart = after;
-                } else if (streetPart.isEmpty() && cleanT.length() >= 2 && !UsbSerialManager.isCameraText(low)) {
+                boolean isPureDist = cleanT.matches("^\\d+(?:[.,]\\d+)?\\s*(?:км|м|km|m)$");
+                if (m.find()) {
+                  if (distPart.isEmpty()) {
+                    distPart = m.group(1).replace(',', '.') + " " + m.group(2).toLowerCase();
+                    String after = cleanT.substring(m.end()).trim();
+                    if (after.length() >= 2 && streetPart.isEmpty() && !isEtaOrSystemLine(after.toLowerCase())) streetPart = after;
+                  }
+                  if (isPureDist) continue;
+                } else if (streetPart.isEmpty() && cleanT.length() >= 2 && !UsbSerialManager.isCameraText(low) && !low.equals("карта")) {
                   streetPart = cleanT;
                 }
               }
-              if (hasCameraWord && textTurn.isEmpty()) {
+              boolean isOngoing = sbn.isOngoing() || ((n.flags & Notification.FLAG_ONGOING_EVENT) != 0);
+              if ((hasCameraWord && textTurn.isEmpty()) || (!isOngoing && !distPart.isEmpty() && textTurn.isEmpty() && arrows.isEmpty() && streetPart.isEmpty())) {
                 lastCamNotifId = sbn.getId();
                 int camDistM = UsbSerialManager.parseMetersFromDistStr(distPart);
                 UsbSerialManager.getInstance().sendCameraAlert(this, camDistM, camLimitInt, "CAM");
@@ -1152,7 +1180,7 @@ jobs:
                 UsbSerialManager.markRouteSeen(distM);
                 if (!detectedTurn.isEmpty()) UsbSerialManager.rememberTurn(detectedTurn);
                 else { detectedTurn = UsbSerialManager.getRememberedTurn(); if (!detectedTurn.isEmpty()) srcTag = "MEM"; }
-                lastRouteNotifId = sbn.getId();
+                if (isOngoing) lastRouteNotifId = sbn.getId();
                 StringBuilder sb = new StringBuilder(!distPart.isEmpty() ? distPart : "50 м");
                 if (!detectedTurn.isEmpty()) sb.append(" ").append(detectedTurn);
                 if (!streetPart.isEmpty() && !streetPart.equalsIgnoreCase(detectedTurn)) sb.append(" ").append(streetPart);
@@ -1160,6 +1188,7 @@ jobs:
                 usb.sendYandexPayload(this, sb.toString(), srcTag);
                 if (mainIconMask48 != null) usb.sendExactIcon48(this, mainIconMask48);
                 if (!realLanesStr.isEmpty()) usb.sendRealLanes(this, realLanesStr);
+                else if (lanesConcat24 == null) usb.clearRealLanes(this);
                 if (lanesConcat24 != null && laneBmpCount >= 2) usb.sendExactLaneBitmaps(this, laneBmpCount, laneActiveMask, lanesConcat24);
               }
             }
@@ -1427,7 +1456,11 @@ jobs:
                 }
                 if (it.rect.top > maxManeuverY && it.rect.bottom > 0) continue;
                 String tWord = YandexNotificationService.extractTurnWordFromText(s);
-                if (!tWord.isEmpty() && detectedTurn.isEmpty()) detectedTurn = tWord;
+                if (!tWord.isEmpty()) {
+                  boolean upgradeRound = detectedTurn.equals("Кольцо_0") && tWord.startsWith("Кольцо_") && !tWord.equals("Кольцо_0");
+                  boolean upgradeStraight = detectedTurn.equals("Прямо") && !tWord.equals("Прямо");
+                  if (detectedTurn.isEmpty() || upgradeRound || upgradeStraight) detectedTurn = tWord;
+                }
 
                 String foundD = "", inlineTail = "";
                 Matcher mExact = DIST_PAT.matcher(s);
@@ -1464,6 +1497,9 @@ jobs:
                   if (it.rect.top > maxManeuverY && it.rect.bottom > 0) continue;
                   String s = it.text, low = s.toLowerCase();
                   if (s.length() < 3 || DIST_PAT.matcher(s).matches() || NUM_ONLY_PAT.matcher(s).matches() || UNIT_ONLY_PAT.matcher(s).matches()) continue;
+                  if (low.equals("карта") || low.equals("map") || low.equals("кнопка") || low.equals("поиск")
+                      || low.equals("маршрут") || low.equals("обзор") || low.equals("назад") || low.equals("меню")
+                      || low.equals("закрыть") || low.equals("свернуть") || low.equals("алиса") || low.contains("масштаб")) continue;
                   if (it.idLow.contains("eta") || low.contains("мин") || low.matches(".*\\b\\d{1,2}:\\d{2}\\b.*") || UsbSerialManager.isCameraText(low)) continue;
                   if (Math.abs(it.rect.top - bestDistRect.top) < 200 && Math.abs(it.rect.left - bestDistRect.left) < 420) {
                     if (!s.equalsIgnoreCase(bestDist)) { bestStreet = s; break; }
@@ -1611,7 +1647,7 @@ jobs:
               root.setOrientation(LinearLayout.VERTICAL);
               root.setPadding(32, 26, 32, 26);
               TextView title = new TextView(this);
-              title.setText("Vesta HUD Bridge v4.6 FULLSCREEN-FIX");
+              title.setText("Vesta HUD Bridge v4.7 BUGFIX");
               title.setTextColor(Color.parseColor("#00E67D"));
               title.setTextSize(21f);
               root.addView(title);
@@ -1714,10 +1750,10 @@ jobs:
           gradle assembleDebug --no-daemon
 
       - name: 6. Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk VestaHudBridge-v4.6.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk VestaHudBridge-v4.7.apk
 
       - name: 7. Upload Ready APK to Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: VestaHudBridge-v4.6-APK
-          path: VestaHudBridge-v4.6.apk
+          name: VestaHudBridge-v4.7-APK
+          path: VestaHudBridge-v4.7.apk
