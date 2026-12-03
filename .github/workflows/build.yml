@@ -1264,32 +1264,19 @@ jobs:
             private static void writeSplitRestoreScript(File dlDir, String apksName, String verSafe) {
               try {
                 File sh = new File(dlDir, "restore_YandexNavi_" + verSafe + ".sh");
-                String script = "#!/system/bin/sh
-"
-                    + "TMP=/data/local/tmp/ynavi_restore
-"
-                    + "rm -rf "$TMP" && mkdir -p "$TMP"
-"
-                    + "unzip -o "/sdcard/Download/" + apksName + "" -d "$TMP"
-"
-                    + "SID=$(pm install-create -r -d | grep -oE '[0-9]+')
-"
-                    + "IDX=0
-"
-                    + "for f in "$TMP"/*.apk; do
-"
-                    + "  SZ=$(wc -c < "$f")
-"
-                    + "  pm install-write -S "$SZ" "$SID" "$IDX" "$f"
-"
-                    + "  IDX=$((IDX+1))
-"
-                    + "done
-"
-                    + "pm install-commit "$SID"
-"
-                    + "rm -rf "$TMP"
-";
+                String script = "#!/system/bin/sh\n"
+                    + "TMP=/data/local/tmp/ynavi_restore\n"
+                    + "rm -rf \"$TMP\" && mkdir -p \"$TMP\"\n"
+                    + "unzip -o \"/sdcard/Download/" + apksName + "\" -d \"$TMP\"\n"
+                    + "SID=$(pm install-create -r -d | grep -oE '[0-9]+')\n"
+                    + "IDX=0\n"
+                    + "for f in \"$TMP\"/*.apk; do\n"
+                    + "  SZ=$(wc -c < \"$f\")\n"
+                    + "  pm install-write -S \"$SZ\" \"$SID\" \"$IDX\" \"$f\"\n"
+                    + "  IDX=$((IDX+1))\n"
+                    + "done\n"
+                    + "pm install-commit \"$SID\"\n"
+                    + "rm -rf \"$TMP\"\n";
                 try (FileOutputStream fos = new FileOutputStream(sh, false)) {
                   fos.write(script.getBytes(StandardCharsets.UTF_8));
                   fos.flush();
