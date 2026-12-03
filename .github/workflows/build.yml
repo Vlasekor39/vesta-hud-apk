@@ -13,7 +13,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: 2. Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           java-version: '17'
           distribution: 'temurin'
@@ -3542,7 +3542,7 @@ jobs:
                   String fileLine = savedP.isEmpty() ? "" : ("\n• Файл лога: " + savedP);
                   String bkpSum = UsbSerialManager.getLastBackupSummary();
                   String modeLine = "\n• Режим логов: " + UsbSerialManager.getLogModeTitle(UsbSerialManager.getInstance().getLogRetentionMode());
-                  String bkpLine = modeLine + "\n• Версия Яндекса: " + UsbSerialManager.getInstalledYandexVersionText(this)
+                  String bkpLine = modeLine + "\n• Версия Яндекса: " + UsbSerialManager.getInstalledYandexVersionText(MainActivity.this)
                       + (bkpSum.isEmpty() ? "" : ("\n• Резервная копия: " + bkpSum));
                   statusView.setText(info + bkpLine + fileLine + "\n• Срез Яндекса: " + UsbSerialManager.getXposedState().replace("\n", " | "));
                   logView.setText(UsbSerialManager.getInstance().getDebugLog());
