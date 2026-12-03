@@ -1,4 +1,4 @@
-name: Build VestaHudBridge v5.5 LSPOSED-LIVE-TICK APK
+name: Build VestaHudBridge v5.6 LSPOSED-CAM-LANES APK
 
 on:
   push:
@@ -23,7 +23,7 @@ jobs:
         with:
           gradle-version: '8.4'
 
-      - name: 4. Generate Android Project Files (VestaHudBridge v5.5 LSPOSED-LIVE-TICK)
+      - name: 4. Generate Android Project Files (VestaHudBridge v5.6 LSPOSED-CAM-LANES)
         run: |
           mkdir -p app/src/main/java/ru/vesta/hudbridge/xposed
           mkdir -p app/src/main/assets
@@ -70,8 +70,8 @@ jobs:
               applicationId "ru.vesta.hudbridge"
               minSdk 24
               targetSdk 33
-              versionCode 55
-              versionName "5.5-LSPOSED-LIVE-TICK"
+              versionCode 56
+              versionName "5.6-LSPOSED-CAM-LANES"
             }
             buildTypes {
               debug {
@@ -90,7 +90,7 @@ jobs:
 
           cat << 'EOF' > app/src/main/res/values/strings.xml
           <resources>
-            <string name="app_name">Vesta HUD Bridge v5.5</string>
+            <string name="app_name">Vesta HUD Bridge v5.6</string>
             <string name="acc_desc">Передача иконок, полос, камер и знаков Яндекс.Навигатора на проектор Lada Vesta HUD</string>
           </resources>
           EOF
@@ -340,7 +340,7 @@ jobs:
                 NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
                 Notification.Builder b;
                 if (Build.VERSION.SDK_INT >= 26) {
-                  NotificationChannel ch = new NotificationChannel(CH_ID, "Vesta HUD USB Мост v5.5", NotificationManager.IMPORTANCE_LOW);
+                  NotificationChannel ch = new NotificationChannel(CH_ID, "Vesta HUD USB Мост v5.6", NotificationManager.IMPORTANCE_LOW);
                   ch.setShowBadge(false);
                   ch.setSound(null, null);
                   if (nm != null) nm.createNotificationChannel(ch);
@@ -349,7 +349,7 @@ jobs:
                   b = new Notification.Builder(this);
                 }
                 Notification notif = b
-                    .setContentTitle("Vesta HUD USB Мост v5.5 активен")
+                    .setContentTitle("Vesta HUD USB Мост v5.6 активен")
                     .setContentText("Открытый Яндекс + Иконки • 300 мс • Тихий ROOT")
                     .setSmallIcon(android.R.drawable.ic_menu_compass)
                     .setOngoing(true)
@@ -817,7 +817,7 @@ jobs:
               boolean notOk = (not != null && not.contains("ru.vesta.hudbridge"));
               StringBuilder sb = new StringBuilder();
               sb.append("====================================================\n");
-              sb.append("Vesta HUD Bridge v5.5 — Диагностический лог\n");
+              sb.append("Vesta HUD Bridge v5.6 — Диагностический лог\n");
               sb.append("Время сохранения: ").append(nowStr).append("\n");
               sb.append("Android SDK: ").append(Build.VERSION.SDK_INT).append(" | Устройство: ").append(Build.MODEL).append("\n");
               sb.append("====================================================\n\n");
@@ -1861,7 +1861,6 @@ jobs:
                 String msg = intent.getStringExtra("diag");
                 if (msg != null && !msg.isEmpty()) {
                   UsbSerialManager.setXposedDiag(msg);
-                  usb.setDumpText(msg);
                   usb.addLog("[XP_DIAG] " + (msg.length() > 80 ? msg.substring(0, 80) : msg));
                   usb.saveFullLogToFile(ctx);
                 }
@@ -1924,7 +1923,7 @@ jobs:
           EOF
 
           # ------------------------------------------------------------------
-          # 7c. YandexMapKitHook.java — v5.5: 500мс Main-Looper тикер + точный расчёт метров по PolylinePosition + фон
+          # 7c. YandexMapKitHook.java — v5.6: 500мс тикер + ActiveSpeedCameras + NearestLanes/AnnotationLanes
           # ------------------------------------------------------------------
           cat << 'EOF' > app/src/main/java/ru/vesta/hudbridge/xposed/YandexMapKitHook.java
           package ru.vesta.hudbridge.xposed;
@@ -1969,7 +1968,7 @@ jobs:
             private static volatile long lastSignBroadcastMs = 0;
             private static volatile String lastSentLanes = "";
             private static volatile boolean lastSentCamActive = false;
-            private static volatile String cachedDiagText = "LSPosed v5.5 инициализация...";
+            private static volatile String cachedDiagText = "LSPosed v5.6 инициализация...";
             private static final StringBuilder diagBuf = new StringBuilder();
             private static Handler mainHandler;
 
@@ -1990,9 +1989,9 @@ jobs:
                   && !"ru.yandex.yandexmaps".equals(lpparam.packageName)) return;
               if (lpparam.processName != null && !lpparam.processName.equals(lpparam.packageName)) return;
 
-              XposedBridge.log("[VestaHUD-XP] v5.5 Loaded into " + lpparam.packageName);
+              XposedBridge.log("[VestaHUD-XP] v5.6 Loaded into " + lpparam.packageName);
               diagBuf.setLength(0);
-              diagBuf.append("LSPosed v5.5 ВНУТРИ ").append(lpparam.packageName).append("\n");
+              diagBuf.append("LSPosed v5.6 ВНУТРИ ").append(lpparam.packageName).append("\n");
 
               for (String cn : KNOWN_BINDINGS) {
                 try {
@@ -2004,7 +2003,7 @@ jobs:
                   }
                 } catch (Throwable ignored) {}
               }
-              diagBuf.append("Хуки v5.5: Windshield=").append(earlyWsCount).append(", Guidance=").append(earlyGdCount).append("\n");
+              diagBuf.append("Хуки v5.6: Windshield=").append(earlyWsCount).append(", Guidance=").append(earlyGdCount).append("\n");
               cachedDiagText = diagBuf.toString();
               XposedBridge.log("[VestaHUD-XP] " + cachedDiagText);
 
@@ -2022,7 +2021,7 @@ jobs:
                     mainHandler = new Handler(Looper.getMainLooper());
                     mainHandler.postDelayed(() -> sendDiag(cachedDiagText), 1000);
                     mainHandler.postDelayed(liveTickRunnable, 1200);
-                    XposedBridge.log("[VestaHUD-XP] v5.5 Main-Looper 500ms ticker started!");
+                    XposedBridge.log("[VestaHUD-XP] v5.6 Main-Looper 500ms ticker started!");
                   }
                 }
               };
@@ -2084,14 +2083,16 @@ jobs:
                   boolean hasMan = (manList instanceof List) && !((List<?>) manList).isEmpty();
                   if (hasMan) {
                     wasRouteActive = true;
+                    Object firstMan = ((List<?>) manList).get(0);
+                    Object firstAnnot = (firstMan != null) ? callNoArg(firstMan, "getAnnotation") : null;
                     processManoeuvresList(manList, g, route);
-                    processLaneSignsList(callNoArg(ws, "getLaneSigns"), g, route);
-                    processRoadEventsList(callNoArg(ws, "getRoadEvents"), g, route);
+                    processLanesAllSources(ws, firstAnnot, g, route);
+                    processCamerasAllSources(ws, g, route);
                   } else if (wasRouteActive && route == null) {
                     wasRouteActive = false;
                     sendClr();
                   } else if (g != null) {
-                    processRoadEventsList(callNoArg(ws, "getRoadEvents"), g, route);
+                    processCamerasAllSources(ws, g, route);
                     sendPing();
                   }
                 } else if (g != null) {
@@ -2222,6 +2223,19 @@ jobs:
               String actionName = (actionObj != null) ? actionObj.toString().toUpperCase(Locale.US) : "";
 
               int roundExit = extractRoundaboutExit(annot, details);
+              if (roundExit == 0 && annot != null) {
+                Object desc = callNoArg(annot, "getDescriptionText");
+                if (isEmptyObj(desc)) {
+                  Object phr = callNoArg(annot, "getAnnotationPhrase");
+                  if (phr != null) desc = callNoArg(phr, "getText");
+                }
+                if (!isEmptyObj(desc)) {
+                  String ds = desc.toString();
+                  for (int ex = 1; ex <= 4; ex++) {
+                    if (ds.contains(ex + "-й съезд") || ds.contains(ex + " съезд")) { roundExit = ex; break; }
+                  }
+                }
+              }
               String turn = mapActionToRussian(actionName, roundExit);
 
               String street = "";
@@ -2269,24 +2283,38 @@ jobs:
               return 0;
             }
 
-            private void processLaneSignsList(Object listObj, Object guidance, Object route) {
-              if (!(listObj instanceof List)) return;
+            private void processLanesAllSources(Object ws, Object annot, Object guidance, Object route) {
+              String parsed = tryExtractLanesFromSignList(callNoArg(ws, "getLaneSigns"), guidance, route);
+              if (parsed.isEmpty()) parsed = tryExtractLanesFromSignList(callNoArg(ws, "getNearestLanes"), guidance, route);
+              if (parsed.isEmpty() && annot != null) {
+                Object annLanes = callNoArg(annot, "getAnnotationLanes");
+                if (annLanes instanceof List && !((List<?>) annLanes).isEmpty()) {
+                  parsed = buildLanesTokenString((List<?>) annLanes);
+                }
+              }
+              sendLanesIfChanged(parsed.isEmpty() ? "-" : parsed);
+            }
+
+            private String tryExtractLanesFromSignList(Object listObj, Object guidance, Object route) {
+              if (!(listObj instanceof List)) return "";
               List<?> list = (List<?>) listObj;
-              if (list.isEmpty()) { sendLanesIfChanged("-"); return; }
+              if (list.isEmpty()) return "";
               Object first = list.get(0);
-              if (first == null) { sendLanesIfChanged("-"); return; }
+              if (first == null) return "";
               inspectClassOnce("LANE_ITEM", first);
 
               Object targetPos = callNoArg(first, "getPosition");
               int distM = computeDistanceToTargetMeters(guidance, route, first, targetPos);
-              if (distM > 650) { sendLanesIfChanged("-"); return; }
+              if (distM > 650) return "";
 
               Object laneSign = callNoArg(first, "getLaneSign");
               Object lanesObj = (laneSign != null) ? callNoArg(laneSign, "getLanes") : callNoArg(first, "getLanes");
-              if (!(lanesObj instanceof List)) return;
-              List<?> lanes = (List<?>) lanesObj;
-              if (lanes.isEmpty()) { sendLanesIfChanged("-"); return; }
+              if (!(lanesObj instanceof List)) return "";
+              return buildLanesTokenString((List<?>) lanesObj);
+            }
 
+            private String buildLanesTokenString(List<?> lanes) {
+              if (lanes == null || lanes.isEmpty()) return "";
               StringBuilder sb = new StringBuilder();
               int count = Math.min(lanes.size(), 6);
               for (int idx = 0; idx < count; idx++) {
@@ -2301,49 +2329,20 @@ jobs:
                 sb.append(tok);
                 if (active) sb.append('*');
               }
-              sendLanesIfChanged(sb.length() > 0 ? sb.toString() : "-");
+              return sb.toString();
             }
 
-            private void processRoadEventsList(Object listObj, Object guidance, Object route) {
-              if (!(listObj instanceof List)) return;
-              List<?> list = (List<?>) listObj;
-              int bestCamDist = Integer.MAX_VALUE;
-              int bestCamLim = 0;
-              for (Object item : list) {
-                if (item == null) continue;
-                inspectClassOnce("EV_ITEM", item);
-                Object ev = callNoArg(item, "getEvent");
-                if (ev == null) ev = item;
-                inspectClassOnce("EV", ev);
-                Object tagsObj = callNoArg(ev, "getTags");
-                boolean isCam = false;
-                if (tagsObj instanceof Collection) {
-                  for (Object tag : (Collection<?>) tagsObj) {
-                    if (tag == null) continue;
-                    String ts = tag.toString().toUpperCase(Locale.US);
-                    if (ts.contains("SPEED_CONTROL") || ts.contains("LANE_CONTROL") || ts.contains("CROSS_ROAD_CONTROL")
-                        || ts.contains("ROAD_MARKING_CONTROL") || ts.contains("MOBILE_CONTROL") || ts.contains("CAMERA") || ts.contains("POLICE")) {
-                      isCam = true;
-                      break;
-                    }
-                  }
-                }
-                if (!isCam) continue;
-                Object targetPos = callNoArg(item, "getPosition");
-                int distM = computeDistanceToTargetMeters(guidance, route, item, targetPos);
-                if (distM <= 0 || distM > 1200) continue;
-                if (distM < bestCamDist) {
-                  bestCamDist = distM;
-                  Object sl = callNoArg(ev, "getSpeedLimit");
-                  bestCamLim = parseSpeedLimitKmh(sl);
-                }
-              }
-              if (bestCamDist < Integer.MAX_VALUE) {
+            private void processCamerasAllSources(Object ws, Object guidance, Object route) {
+              int[] best = new int[]{Integer.MAX_VALUE, 0};
+              scanCameraList(callNoArg(ws, "getActiveSpeedCameras"), true, guidance, route, best);
+              scanCameraList(callNoArg(ws, "getRoadEvents"), false, guidance, route, best);
+
+              if (best[0] < Integer.MAX_VALUE) {
                 lastSentCamActive = true;
                 Intent i = new Intent(ACTION_NAV);
                 i.putExtra("kind", "CAM");
-                i.putExtra("distM", bestCamDist);
-                i.putExtra("limit", bestCamLim);
+                i.putExtra("distM", best[0]);
+                i.putExtra("limit", best[1]);
                 sendBridgeIntent(i);
               } else if (lastSentCamActive) {
                 lastSentCamActive = false;
@@ -2352,6 +2351,54 @@ jobs:
                 i.putExtra("distM", 0);
                 i.putExtra("limit", 0);
                 sendBridgeIntent(i);
+              }
+            }
+
+            private void scanCameraList(Object listObj, boolean alreadyCameraList, Object guidance, Object route, int[] best) {
+              if (!(listObj instanceof List)) return;
+              List<?> list = (List<?>) listObj;
+              for (Object item : list) {
+                if (item == null) continue;
+                inspectClassOnce(alreadyCameraList ? "CAM_ITEM" : "EV_ITEM", item);
+                Object ev = callNoArg(item, "getEvent");
+                if (ev == null) ev = item;
+                inspectClassOnce("EV", ev);
+
+                boolean isCam = alreadyCameraList;
+                if (!isCam) {
+                  Object tagsObj = callNoArg(ev, "getTags");
+                  if (tagsObj instanceof Collection) {
+                    for (Object tag : (Collection<?>) tagsObj) {
+                      if (tag == null) continue;
+                      String ts = tag.toString().toUpperCase(Locale.US);
+                      if (ts.contains("SPEED_CONTROL") || ts.contains("LANE_CONTROL") || ts.contains("CROSS_ROAD_CONTROL")
+                          || ts.contains("ROAD_MARKING_CONTROL") || ts.contains("MOBILE_CONTROL") || ts.contains("CAMERA") || ts.contains("POLICE")) {
+                        isCam = true;
+                        break;
+                      }
+                    }
+                  }
+                  if (!isCam && callNoArg(ev, "getCameraData") != null) isCam = true;
+                }
+                if (!isCam) continue;
+
+                Object targetPos = callNoArg(item, "getPosition");
+                if (targetPos == null) targetPos = callNoArg(ev, "getPolylinePosition");
+                int distM = computeDistanceToTargetMeters(guidance, route, item, targetPos);
+                if (distM <= 0 || distM > 1200) continue;
+                if (distM < best[0]) {
+                  best[0] = distM;
+                  int lim = parseSpeedLimitKmh(callNoArg(item, "getEffectiveSpeedLimit"));
+                  if (lim == 0) lim = parseSpeedLimitKmh(callNoArg(ev, "getSpeedLimit"));
+                  if (lim == 0) {
+                    Object cd = callNoArg(ev, "getCameraData");
+                    if (cd != null) {
+                      inspectClassOnce("CAM_DATA", cd);
+                      lim = parseSpeedLimitKmh(callNoArg(cd, "getSpeedLimit"));
+                    }
+                  }
+                  best[1] = lim;
+                }
               }
             }
 
@@ -2665,7 +2712,7 @@ jobs:
           EOF
 
           # ------------------------------------------------------------------
-          # 8. MainActivity.java — Панель v5.5 + отдельное незатираемое окно [DUMP]
+          # 8. MainActivity.java — Панель v5.6 + отдельное незатираемое окно [DUMP]
           # ------------------------------------------------------------------
           cat << 'EOF' > app/src/main/java/ru/vesta/hudbridge/MainActivity.java
           package ru.vesta.hudbridge;
@@ -2699,7 +2746,7 @@ jobs:
               root.setOrientation(LinearLayout.VERTICAL);
               root.setPadding(32, 26, 32, 26);
               TextView title = new TextView(this);
-              title.setText("Vesta HUD Bridge v5.5 LSPOSED");
+              title.setText("Vesta HUD Bridge v5.6 LSPOSED");
               title.setTextColor(Color.parseColor("#00E67D"));
               title.setTextSize(21f);
               root.addView(title);
@@ -2821,10 +2868,10 @@ jobs:
           gradle assembleDebug --no-daemon
 
       - name: 6. Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk VestaHudBridge-v5.5-LSPosed.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk VestaHudBridge-v5.6-LSPosed.apk
 
       - name: 7. Upload Ready APK to Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: VestaHudBridge-v5.5-LSPosed-APK
-          path: VestaHudBridge-v5.5-LSPosed.apk
+          name: VestaHudBridge-v5.6-LSPosed-APK
+          path: VestaHudBridge-v5.6-LSPosed.apk
