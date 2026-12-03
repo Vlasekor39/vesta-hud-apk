@@ -1,4 +1,4 @@
-name: Build VestaHudBridge v5.2 LSPOSED-FILELOG APK
+name: Build VestaHudBridge v5.3 LSPOSED-FIX APK
 
 on:
   push:
@@ -23,7 +23,7 @@ jobs:
         with:
           gradle-version: '8.4'
 
-      - name: 4. Generate Android Project Files (VestaHudBridge v5.2 LSPOSED-FILELOG)
+      - name: 4. Generate Android Project Files (VestaHudBridge v5.3 LSPOSED-FIX)
         run: |
           mkdir -p app/src/main/java/ru/vesta/hudbridge/xposed
           mkdir -p app/src/main/assets
@@ -70,8 +70,8 @@ jobs:
               applicationId "ru.vesta.hudbridge"
               minSdk 24
               targetSdk 33
-              versionCode 52
-              versionName "5.2-LSPOSED-FILELOG"
+              versionCode 53
+              versionName "5.3-LSPOSED-FIX"
             }
             buildTypes {
               debug {
@@ -90,7 +90,7 @@ jobs:
 
           cat << 'EOF' > app/src/main/res/values/strings.xml
           <resources>
-            <string name="app_name">Vesta HUD Bridge v5.2</string>
+            <string name="app_name">Vesta HUD Bridge v5.3</string>
             <string name="acc_desc">Передача иконок, полос, камер и знаков Яндекс.Навигатора на проектор Lada Vesta HUD</string>
           </resources>
           EOF
@@ -143,6 +143,9 @@ jobs:
           public abstract class XC_MethodHook {
             protected void beforeHookedMethod(MethodHookParam param) throws Throwable {}
             protected void afterHookedMethod(MethodHookParam param) throws Throwable {}
+            public class Unhook {
+              public void unhook() {}
+            }
             public static final class MethodHookParam {
               public Member method;
               public Object thisObject;
@@ -161,10 +164,10 @@ jobs:
           public final class XposedBridge {
             public static void log(String text) {}
             public static void log(Throwable t) {}
-            public static Set<Object> hookAllMethods(Class<?> hookClass, String methodName, XC_MethodHook callback) {
+            public static Set<XC_MethodHook.Unhook> hookAllMethods(Class<?> hookClass, String methodName, XC_MethodHook callback) {
               return Collections.emptySet();
             }
-            public static Set<Object> hookAllConstructors(Class<?> hookClass, XC_MethodHook callback) {
+            public static Set<XC_MethodHook.Unhook> hookAllConstructors(Class<?> hookClass, XC_MethodHook callback) {
               return Collections.emptySet();
             }
           }
@@ -174,8 +177,8 @@ jobs:
           package de.robv.android.xposed;
           public final class XposedHelpers {
             public static Class<?> findClassIfExists(String className, ClassLoader classLoader) { return null; }
-            public static Object findAndHookMethod(String className, ClassLoader classLoader, String methodName, Object... parameterTypesAndCallback) { return null; }
-            public static Object findAndHookMethod(Class<?> clazz, String methodName, Object... parameterTypesAndCallback) { return null; }
+            public static XC_MethodHook.Unhook findAndHookMethod(String className, ClassLoader classLoader, String methodName, Object... parameterTypesAndCallback) { return null; }
+            public static XC_MethodHook.Unhook findAndHookMethod(Class<?> clazz, String methodName, Object... parameterTypesAndCallback) { return null; }
           }
           EOF
 
@@ -346,7 +349,7 @@ jobs:
                   b = new Notification.Builder(this);
                 }
                 Notification notif = b
-                    .setContentTitle("Vesta HUD USB Мост v4.6 активен")
+                    .setContentTitle("Vesta HUD USB Мост v5.3 активен")
                     .setContentText("Открытый Яндекс + Иконки • 300 мс • Тихий ROOT")
                     .setSmallIcon(android.R.drawable.ic_menu_compass)
                     .setOngoing(true)
@@ -814,7 +817,7 @@ jobs:
               boolean notOk = (not != null && not.contains("ru.vesta.hudbridge"));
               StringBuilder sb = new StringBuilder();
               sb.append("====================================================\n");
-              sb.append("Vesta HUD Bridge v5.2 — Диагностический лог\n");
+              sb.append("Vesta HUD Bridge v5.3 — Диагностический лог\n");
               sb.append("Время сохранения: ").append(nowStr).append("\n");
               sb.append("Android SDK: ").append(Build.VERSION.SDK_INT).append(" | Устройство: ").append(Build.MODEL).append("\n");
               sb.append("====================================================\n\n");
@@ -1965,17 +1968,18 @@ jobs:
                 return;
               }
 
-              XposedBridge.log("[VestaHUD-XP] v5.1 Loaded into " + lpparam.packageName);
+              XposedBridge.log("[VestaHUD-XP] v5.3 Loaded into " + lpparam.packageName);
 
               XC_MethodHook appHook = new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                   if (appCtx == null && param.thisObject instanceof Context) {
-                    appCtx = ((Context) param.thisObject).getApplicationContext();
-                    if (appCtx == null) appCtx = (Context) param.thisObject;
+                    Context c = (Context) param.thisObject;
+                    appCtx = (c.getApplicationContext() != null) ? c.getApplicationContext() : c;
                   }
                   if (!scanStarted && appCtx != null) {
                     scanStarted = true;
+                    XposedBridge.log("[VestaHUD-XP] v5.3 Context captured, starting MapKit scan...");
                     ClassLoader cl = appCtx.getClassLoader();
                     if (cl == null) cl = lpparam.classLoader;
                     final ClassLoader finalCl = cl;
@@ -1984,14 +1988,14 @@ jobs:
                 }
               };
 
-              try { XposedHelpers.findAndHookMethod(Application.class, "onCreate", appHook); } catch (Throwable ignored) {}
-              try { XposedHelpers.findAndHookMethod("android.content.ContextWrapper", lpparam.classLoader, "attachBaseContext", Context.class, appHook); } catch (Throwable ignored) {}
+              try { XposedBridge.hookAllMethods(Application.class, "onCreate", appHook); } catch (Throwable t) { XposedBridge.log("[VestaHUD-XP] onCreate hook err: " + t); }
+              try { XposedHelpers.findAndHookMethod("android.content.ContextWrapper", lpparam.classLoader, "attachBaseContext", Context.class, appHook); } catch (Throwable t) { XposedBridge.log("[VestaHUD-XP] attachBaseContext err: " + t); }
             }
 
             private void runAutoScanAndHook(ClassLoader cl, String pkg) {
               try { Thread.sleep(1200); } catch (Throwable ignored) {}
               StringBuilder diag = new StringBuilder();
-              diag.append("LSPosed v5.1 ВНУТРИ ").append(pkg).append("\n");
+              diag.append("LSPosed v5.3 ВНУТРИ ").append(pkg).append("\n");
 
               // 1. Сначала пробуем известные конкретные *Binding классы MapKit / NaviKit
               String[] knownBindings = new String[]{
@@ -2553,7 +2557,7 @@ jobs:
               root.setOrientation(LinearLayout.VERTICAL);
               root.setPadding(32, 26, 32, 26);
               TextView title = new TextView(this);
-              title.setText("Vesta HUD Bridge v5.2 LSPOSED + ЛОГ В ФАЙЛ");
+              title.setText("Vesta HUD Bridge v5.3 LSPOSED-FIX");
               title.setTextColor(Color.parseColor("#00E67D"));
               title.setTextSize(21f);
               root.addView(title);
@@ -2675,10 +2679,10 @@ jobs:
           gradle assembleDebug --no-daemon
 
       - name: 6. Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk VestaHudBridge-v5.2-LSPosed.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk VestaHudBridge-v5.3-LSPosed.apk
 
       - name: 7. Upload Ready APK to Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: VestaHudBridge-v5.2-LSPosed-APK
-          path: VestaHudBridge-v5.2-LSPosed.apk
+          name: VestaHudBridge-v5.3-LSPosed-APK
+          path: VestaHudBridge-v5.3-LSPosed.apk
