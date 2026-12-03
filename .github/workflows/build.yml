@@ -1,4 +1,4 @@
-name: Build VestaHudBridge v6.0 MASTER-DEBUG-TELEMETRY APK
+name: Build VestaHudBridge v6.2 SMART-LOG-RETENTION APK
 
 on:
   push:
@@ -23,7 +23,7 @@ jobs:
         with:
           gradle-version: '8.4'
 
-      - name: 4. Generate Android Project Files (VestaHudBridge v6.0 MASTER-DEBUG-TELEMETRY)
+      - name: 4. Generate Android Project Files (VestaHudBridge v6.2 SMART-LOG-RETENTION)
         run: |
           mkdir -p app/src/main/java/ru/vesta/hudbridge/xposed
           mkdir -p app/src/test/java/ru/vesta/hudbridge
@@ -71,8 +71,8 @@ jobs:
               applicationId "ru.vesta.hudbridge"
               minSdk 24
               targetSdk 33
-              versionCode 60
-              versionName "6.0-MASTER-DEBUG-TELEMETRY"
+              versionCode 62
+              versionName "6.2-SMART-LOG"
             }
             buildTypes {
               debug {
@@ -92,7 +92,7 @@ jobs:
 
           cat << 'EOF' > app/src/main/res/values/strings.xml
           <resources>
-            <string name="app_name">Vesta HUD Bridge v6.0</string>
+            <string name="app_name">Vesta HUD Bridge v6.2</string>
             <string name="acc_desc">Передача иконок, полос, камер и знаков Яндекс.Навигатора на проектор Lada Vesta HUD</string>
           </resources>
           EOF
@@ -285,6 +285,7 @@ jobs:
                 <intent-filter>
                   <action android:name="android.intent.action.BOOT_COMPLETED" />
                   <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                  <action android:name="android.intent.action.ACTION_SHUTDOWN" />
                   <action android:name="android.intent.action.USER_PRESENT" />
                   <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
                   <action android:name="android.hardware.usb.action.USB_DEVICE_DETACHED" />
@@ -333,6 +334,7 @@ jobs:
             public void onCreate() {
               super.onCreate();
               running = true;
+              UsbSerialManager.getInstance().initLogSettings(this);
               try {
                 PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
                 if (pm != null) {
@@ -344,7 +346,7 @@ jobs:
                 NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
                 Notification.Builder b;
                 if (Build.VERSION.SDK_INT >= 26) {
-                  NotificationChannel ch = new NotificationChannel(CH_ID, "Vesta HUD USB Мост v6.0", NotificationManager.IMPORTANCE_LOW);
+                  NotificationChannel ch = new NotificationChannel(CH_ID, "Vesta HUD USB Мост v6.2", NotificationManager.IMPORTANCE_LOW);
                   ch.setShowBadge(false);
                   ch.setSound(null, null);
                   if (nm != null) nm.createNotificationChannel(ch);
@@ -353,7 +355,7 @@ jobs:
                   b = new Notification.Builder(this);
                 }
                 Notification notif = b
-                    .setContentTitle("Vesta HUD USB Мост v6.0 активен")
+                    .setContentTitle("Vesta HUD USB Мост v6.2 активен")
                     .setContentText("Открытый Яндекс + Иконки • 300 мс • Тихий ROOT")
                     .setSmallIcon(android.R.drawable.ic_menu_compass)
                     .setOngoing(true)
@@ -381,7 +383,7 @@ jobs:
                   UsbSerialManager.clearTurnMemory();
                   usb.sendYandexPayload(this, "CLR", "AUTO");
                 }
-                if (now - lastLogFlushMs >= 10000) {
+                if (now - lastLogFlushMs >= 300000L) {
                   lastLogFlushMs = now;
                   usb.flushLogIfDirty(this);
                 }
@@ -755,9 +757,18 @@ jobs:
           import android.os.Environment;
           import android.provider.MediaStore;
           import android.provider.Settings;
+          import android.content.pm.ApplicationInfo;
+          import android.content.pm.PackageInfo;
+          import android.content.pm.PackageManager;
+          import java.io.BufferedInputStream;
           import java.io.File;
+          import java.io.FileInputStream;
           import java.io.FileOutputStream;
           import java.io.OutputStream;
+          import java.util.ArrayList;
+          import java.util.List;
+          import java.util.zip.ZipEntry;
+          import java.util.zip.ZipOutputStream;
           import java.util.LinkedList;
           import java.util.Locale;
           import java.util.zip.CRC32;
@@ -791,15 +802,124 @@ jobs:
             private static volatile long lastXposedRxMs = 0;
             private static volatile String lastXposedDiag = "LSPosed хук ещё не отчитался. Активируй модуль в LSPosed для ru.yandex.yandexnavi и перезапусти Навигатор.";
             private static volatile String lastXposedState = "Ожидание среза MapKit (запусти маршрут в Яндекс.Навигаторе)...";
+            private static volatile long selfTestMuteUntilMs = 0;
+            private static volatile String lastBackupSummary = "";
             private final LinkedList<String> debugLines = new LinkedList<>();
             private final LinkedList<String> fullLogLines = new LinkedList<>();
             private final LinkedList<String> usbRawHistory = new LinkedList<>();
+            public static final int LOG_MODE_TRIP   = 0; // Одна поездка (перезапись при новой поездке)
+            public static final int LOG_MODE_2DAYS  = 1; // Максимум 2 дня (авто-очистка старше 48 часов)
+            public static final int LOG_MODE_MANUAL = 2; // Только вручную по кнопке (без автозаписи на диск)
+            private static final long TWO_DAYS_MS = 48L * 3600L * 1000L;
+
             private String lastSavedLogPath = "";
             private volatile boolean logDirty = false;
+            private volatile int logRetentionMode = LOG_MODE_TRIP;
+            private volatile boolean logPrefsLoaded = false;
+            private long lastDisconnectMs = 0;
+            private long lastCleanupMs = 0;
+            private String tripStartedAt = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
             private long cntNav = 0, cntLanes = 0, cntCam = 0, cntSign = 0, cntUsbTx = 0, cntUsbErr = 0;
+
             public static synchronized UsbSerialManager getInstance() {
               if (instance == null) instance = new UsbSerialManager();
               return instance;
+            }
+            public synchronized void initLogSettings(Context ctx) {
+              if (ctx == null) return;
+              if (!logPrefsLoaded) {
+                logPrefsLoaded = true;
+                try {
+                  int saved = ctx.getSharedPreferences("vesta_hud_prefs", Context.MODE_PRIVATE)
+                      .getInt("log_retention_mode", LOG_MODE_TRIP);
+                  if (saved >= 0 && saved <= 2) logRetentionMode = saved;
+                } catch (Throwable ignored) {}
+              }
+              cleanupOldLogsIfNeeded(ctx, true);
+            }
+            public synchronized int getLogRetentionMode() { return logRetentionMode; }
+            public static String getLogModeTitle(int mode) {
+              if (mode == LOG_MODE_2DAYS) return "Максимум 2 дня (авто-очистка > 48ч)";
+              if (mode == LOG_MODE_MANUAL) return "Только вручную (без автозаписи)";
+              return "1 поездка (перезапись, бережно)";
+            }
+            public synchronized void setLogRetentionMode(Context ctx, int mode) {
+              if (mode < 0 || mode > 2) mode = LOG_MODE_TRIP;
+              logRetentionMode = mode;
+              logPrefsLoaded = true;
+              if (ctx != null) {
+                try {
+                  ctx.getSharedPreferences("vesta_hud_prefs", Context.MODE_PRIVATE)
+                      .edit().putInt("log_retention_mode", mode).apply();
+                } catch (Throwable ignored) {}
+                cleanupOldLogsIfNeeded(ctx, true);
+              }
+              addLog("[LOG-MODE] Режим записи логов: " + getLogModeTitle(mode));
+            }
+            public synchronized void startNewTripSession(String reason) {
+              fullLogLines.clear();
+              usbRawHistory.clear();
+              cntNav = 0; cntLanes = 0; cntCam = 0; cntSign = 0; cntUsbTx = 0; cntUsbErr = 0;
+              tripStartedAt = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
+              logDirty = false;
+              addLog("[TRIP] Начата новая поездка (" + reason + ")");
+            }
+            public static boolean isExpiredLogFile(String fileName, long lastModifiedMs, long nowMs, long maxAgeMs) {
+              if (fileName == null) return false;
+              if (!fileName.startsWith("VestaHUD_log") || !fileName.endsWith(".txt")) return false;
+              if (lastModifiedMs <= 0 || nowMs <= lastModifiedMs) return false;
+              return (nowMs - lastModifiedMs) > maxAgeMs;
+            }
+            public synchronized int cleanupOldLogsNow(Context ctx) {
+              int deleted = 0;
+              long now = System.currentTimeMillis();
+              lastCleanupMs = now;
+              File[] dirs = new File[]{
+                  Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                  (ctx != null) ? ctx.getExternalFilesDir(null) : null
+              };
+              for (File dir : dirs) {
+                if (dir == null || !dir.exists() || !dir.isDirectory()) continue;
+                File[] list = dir.listFiles();
+                if (list == null) continue;
+                for (File f : list) {
+                  if (f == null || !f.isFile()) continue;
+                  if (isExpiredLogFile(f.getName(), f.lastModified(), now, TWO_DAYS_MS)) {
+                    try { if (f.delete()) deleted++; } catch (Throwable ignored) {}
+                  }
+                }
+              }
+              return deleted;
+            }
+            public synchronized int purgeAllLogsNow(Context ctx) {
+              int deleted = 0;
+              File[] dirs = new File[]{
+                  Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                  (ctx != null) ? ctx.getExternalFilesDir(null) : null
+              };
+              for (File dir : dirs) {
+                if (dir == null || !dir.exists() || !dir.isDirectory()) continue;
+                File[] list = dir.listFiles();
+                if (list == null) continue;
+                for (File f : list) {
+                  if (f == null || !f.isFile()) continue;
+                  String n = f.getName();
+                  if (n != null && n.startsWith("VestaHUD_log") && n.endsWith(".txt")) {
+                    try { if (f.delete()) deleted++; } catch (Throwable ignored) {}
+                  }
+                }
+              }
+              fullLogLines.clear();
+              usbRawHistory.clear();
+              debugLines.clear();
+              logDirty = false;
+              lastSavedLogPath = "";
+              return deleted;
+            }
+            private void cleanupOldLogsIfNeeded(Context ctx, boolean force) {
+              long now = System.currentTimeMillis();
+              if (!force && (now - lastCleanupMs < 3600_000L)) return;
+              cleanupOldLogsNow(ctx);
             }
             public synchronized boolean isConnected() { return (connection != null && epOut != null); }
             public synchronized void addLog(String msg) {
@@ -821,9 +941,21 @@ jobs:
               logDirty = true;
             }
             public synchronized void flushLogIfDirty(Context ctx) {
-              if (!logDirty || ctx == null) return;
+              if (ctx == null) return;
+              initLogSettings(ctx);
+              if (logRetentionMode == LOG_MODE_MANUAL) return;
+              if (!logDirty) return;
               logDirty = false;
-              saveFullLogToFile(ctx, false, false);
+              saveFullLogToFile(ctx, (logRetentionMode == LOG_MODE_2DAYS), false);
+            }
+            public synchronized void onTripEventFlush(Context ctx, String trigger) {
+              if (ctx == null) return;
+              initLogSettings(ctx);
+              if (logRetentionMode == LOG_MODE_MANUAL) return;
+              if (!logDirty && fullLogLines.isEmpty()) return;
+              addLog("[AUTO-SAVE] Сохранение поездки (" + trigger + ")");
+              logDirty = false;
+              saveFullLogToFile(ctx, (logRetentionMode == LOG_MODE_2DAYS), false);
             }
             public synchronized String getDebugLog() {
               if (debugLines.isEmpty()) return "Ожидание событий от Яндекс.Навигатора...";
@@ -863,7 +995,7 @@ jobs:
               boolean notOk = (not != null && not.contains("ru.vesta.hudbridge"));
               StringBuilder sb = new StringBuilder();
               sb.append("====================================================\n");
-              sb.append("Vesta HUD Bridge v6.0 — Полный диагностический лог\n");
+              sb.append("Vesta HUD Bridge v6.2 — Полный диагностический лог\n");
               sb.append("Время сохранения: ").append(nowStr).append("\n");
               sb.append("Android SDK: ").append(Build.VERSION.SDK_INT).append(" | Устройство: ").append(Build.MODEL).append("\n");
               sb.append("====================================================\n\n");
@@ -872,11 +1004,14 @@ jobs:
               sb.append("• Notifications: ").append(notOk ? "ВКЛ" : "ВЫКЛ").append("\n");
               sb.append("• LSPosed MapKit-хук: ").append(isXposedActive() ? "АКТИВЕН (ЖИВОЙ ПОТОК)" : "ОЖИДАНИЕ ЯНДЕКСА").append("\n");
               sb.append("• KeepAlive: ").append(HudKeepAliveService.isRunning() ? "РАБОТАЕТ" : "НЕТ").append("\n");
+              sb.append("• Режим логов: ").append(getLogModeTitle(logRetentionMode)).append(" (старт поездки: ").append(tripStartedAt).append(")\n");
               sb.append("• Реальные полосы: ").append(latestRealLanes.isEmpty() ? "нет" : latestRealLanes).append("\n");
               sb.append("• Знак скорости: ").append(cachedSpeedLimit > 0 ? (cachedSpeedLimit + " км/ч") : "нет").append("\n");
               sb.append("• Пакеты: NAV=").append(cntNav).append(" | LANES=").append(cntLanes)
                 .append(" | CAM=").append(cntCam).append(" | SIGN=").append(cntSign)
                 .append(" | USB_TX=").append(cntUsbTx).append(" (ошибок=").append(cntUsbErr).append(")\n");
+              sb.append("• Версия Яндекса: ").append(getInstalledYandexVersionText(ctx)).append("\n");
+              if (!lastBackupSummary.isEmpty()) sb.append("• Резервная копия: ").append(lastBackupSummary).append("\n");
               sb.append("• USB ESP32-S3: ").append(lastStatus).append("\n\n");
               sb.append("[ЖИВОЙ СРЕЗ ПАМЯТИ ЯНДЕКСА (XP_STATE)]\n");
               sb.append(lastXposedState).append("\n\n");
@@ -907,7 +1042,8 @@ jobs:
               String report = buildFullLogReport(ctx, includeLogcat);
               byte[] bytes = report.getBytes(StandardCharsets.UTF_8);
               String savedPath = "";
-              String tsName = "VestaHUD_log_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".txt";
+              cleanupOldLogsIfNeeded(ctx, false);
+              String tsName = "VestaHUD_log_" + new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date()) + ".txt";
               try {
                 File dlDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
                 if (dlDir != null) {
@@ -979,6 +1115,187 @@ jobs:
             public static String getXposedDiag() { return lastXposedDiag; }
             public static void setXposedState(String s) { if (s != null && !s.isEmpty()) lastXposedState = s; }
             public static String getXposedState() { return lastXposedState; }
+            public static void setSelfTestMute(long durationMs) { selfTestMuteUntilMs = (durationMs > 0) ? (System.currentTimeMillis() + durationMs) : 0; }
+            public static boolean isSelfTestMuted() { return System.currentTimeMillis() < selfTestMuteUntilMs; }
+            public static String getLastBackupSummary() { return lastBackupSummary; }
+            public static String sanitizeFileToken(String raw) {
+              if (raw == null || raw.trim().isEmpty()) return "unknown";
+              return raw.trim().replaceAll("[^0-9A-Za-z._-]", "_");
+            }
+            public static String getInstalledYandexVersionText(Context ctx) {
+              if (ctx == null) return "неизвестно";
+              PackageManager pm = ctx.getPackageManager();
+              for (String pkg : new String[]{"ru.yandex.yandexnavi", "ru.yandex.yandexmaps"}) {
+                try {
+                  PackageInfo pi = pm.getPackageInfo(pkg, 0);
+                  if (pi != null) {
+                    String vn = (pi.versionName != null) ? pi.versionName : "?";
+                    ApplicationInfo ai = pi.applicationInfo;
+                    int splits = (ai != null && ai.splitSourceDirs != null) ? ai.splitSourceDirs.length : 0;
+                    String label = "ru.yandex.yandexnavi".equals(pkg) ? "Яндекс.Навигатор" : "Яндекс.Карты";
+                    return label + " v" + vn + (splits > 0 ? (" (Split: " + (splits + 1) + " APK)") : " (Single APK)");
+                  }
+                } catch (Throwable ignored) {}
+              }
+              return "не установлен";
+            }
+            public synchronized String backupYandexNavigatorApk(Context ctx) {
+              if (ctx == null) return "Ошибка: нет контекста";
+              PackageManager pm = ctx.getPackageManager();
+              PackageInfo targetPi = null;
+              String targetPkg = "";
+              for (String pkg : new String[]{"ru.yandex.yandexnavi", "ru.yandex.yandexmaps"}) {
+                try {
+                  targetPi = pm.getPackageInfo(pkg, 0);
+                  if (targetPi != null && targetPi.applicationInfo != null) {
+                    targetPkg = pkg;
+                    break;
+                  }
+                } catch (Throwable ignored) {}
+              }
+              if (targetPi == null || targetPi.applicationInfo == null) {
+                return "Яндекс.Навигатор не найден на устройстве";
+              }
+              ApplicationInfo ai = targetPi.applicationInfo;
+              String verSafe = sanitizeFileToken(targetPi.versionName);
+              String appPrefix = "ru.yandex.yandexnavi".equals(targetPkg) ? "YandexNavi" : "YandexMaps";
+              List<File> apkFiles = new ArrayList<>();
+              if (ai.sourceDir != null) {
+                File base = new File(ai.sourceDir);
+                if (base.exists() && base.isFile()) apkFiles.add(base);
+              }
+              if (ai.splitSourceDirs != null) {
+                for (String sp : ai.splitSourceDirs) {
+                  if (sp != null) {
+                    File sf = new File(sp);
+                    if (sf.exists() && sf.isFile()) apkFiles.add(sf);
+                  }
+                }
+              }
+              if (apkFiles.isEmpty()) {
+                return "Не найден исходный APK в системе";
+              }
+              boolean isSplit = apkFiles.size() > 1;
+              String outFileName = appPrefix + "_" + verSafe + (isSplit ? "_backup.apks" : "_backup.apk");
+              String savedPath = "";
+              long totalBytes = 0;
+              try {
+                File dlDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                if (dlDir != null) {
+                  if (!dlDir.exists()) dlDir.mkdirs();
+                  File outFile = new File(dlDir, outFileName);
+                  if (!isSplit) {
+                    copySingleFile(apkFiles.get(0), outFile);
+                  } else {
+                    packSplitApksZip(apkFiles, outFile);
+                    writeSplitRestoreScript(dlDir, outFileName, verSafe);
+                  }
+                  if (outFile.exists() && outFile.length() > 1024) {
+                    savedPath = outFile.getAbsolutePath();
+                    totalBytes = outFile.length();
+                  }
+                }
+              } catch (Throwable ignored) {}
+
+              if (savedPath.isEmpty() && Build.VERSION.SDK_INT >= 29) {
+                try {
+                  ContentValues cv = new ContentValues();
+                  cv.put(MediaStore.MediaColumns.DISPLAY_NAME, outFileName);
+                  cv.put(MediaStore.MediaColumns.MIME_TYPE, isSplit ? "application/octet-stream" : "application/vnd.android.package-archive");
+                  cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                  Uri uri = ctx.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                  if (uri != null) {
+                    File tmpFile = new File(ctx.getCacheDir(), outFileName);
+                    if (!isSplit) copySingleFile(apkFiles.get(0), tmpFile);
+                    else packSplitApksZip(apkFiles, tmpFile);
+                    try (FileInputStream fis = new FileInputStream(tmpFile);
+                         OutputStream os = ctx.getContentResolver().openOutputStream(uri, "wt")) {
+                      if (os != null) {
+                        byte[] buf = new byte[65536];
+                        int n;
+                        while ((n = fis.read(buf)) > 0) os.write(buf, 0, n);
+                        os.flush();
+                        savedPath = "Download/" + outFileName;
+                        totalBytes = tmpFile.length();
+                      }
+                    }
+                    try { tmpFile.delete(); } catch (Throwable ignored) {}
+                  }
+                } catch (Throwable ignored) {}
+              }
+
+              if (savedPath.isEmpty()) {
+                return "Ошибка записи в Download (нажми зелёную кнопку ROOT)";
+              }
+              double mb = totalBytes / (1024.0 * 1024.0);
+              String summary = String.format(Locale.US, "v%s (%.1f МБ, %d файл.) -> %s",
+                  targetPi.versionName != null ? targetPi.versionName : "?", mb, apkFiles.size(), savedPath);
+              lastBackupSummary = summary;
+              addLog("[BACKUP] Резервная копия сохранена: " + summary);
+              saveFullLogToFile(ctx, false, false);
+              return "Резервная копия сохранена: " + summary;
+            }
+            private static void copySingleFile(File src, File dst) throws Exception {
+              try (BufferedInputStream in = new BufferedInputStream(new FileInputStream(src), 65536);
+                   FileOutputStream out = new FileOutputStream(dst, false)) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                out.flush();
+              }
+            }
+            private static void packSplitApksZip(List<File> files, File dstZip) throws Exception {
+              try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(dstZip, false))) {
+                byte[] buf = new byte[65536];
+                for (int i = 0; i < files.size(); i++) {
+                  File f = files.get(i);
+                  String entryName = (i == 0) ? "base.apk" : f.getName();
+                  ZipEntry ze = new ZipEntry(entryName);
+                  zos.putNextEntry(ze);
+                  try (BufferedInputStream in = new BufferedInputStream(new FileInputStream(f), 65536)) {
+                    int n;
+                    while ((n = in.read(buf)) > 0) zos.write(buf, 0, n);
+                  }
+                  zos.closeEntry();
+                }
+                zos.finish();
+              }
+            }
+            private static void writeSplitRestoreScript(File dlDir, String apksName, String verSafe) {
+              try {
+                File sh = new File(dlDir, "restore_YandexNavi_" + verSafe + ".sh");
+                String script = "#!/system/bin/sh
+"
+                    + "TMP=/data/local/tmp/ynavi_restore
+"
+                    + "rm -rf "$TMP" && mkdir -p "$TMP"
+"
+                    + "unzip -o "/sdcard/Download/" + apksName + "" -d "$TMP"
+"
+                    + "SID=$(pm install-create -r -d | grep -oE '[0-9]+')
+"
+                    + "IDX=0
+"
+                    + "for f in "$TMP"/*.apk; do
+"
+                    + "  SZ=$(wc -c < "$f")
+"
+                    + "  pm install-write -S "$SZ" "$SID" "$IDX" "$f"
+"
+                    + "  IDX=$((IDX+1))
+"
+                    + "done
+"
+                    + "pm install-commit "$SID"
+"
+                    + "rm -rf "$TMP"
+";
+                try (FileOutputStream fos = new FileOutputStream(sh, false)) {
+                  fos.write(script.getBytes(StandardCharsets.UTF_8));
+                  fos.flush();
+                }
+              } catch (Throwable ignored) {}
+            }
             public static void markNotifTurn(String turn) {
               if (turn != null && !turn.isEmpty()) { latestNotifTurn = turn; latestNotifTurnMs = System.currentTimeMillis(); }
             }
@@ -1041,6 +1358,7 @@ jobs:
             }
             public synchronized void disconnect() {
               closeConnection();
+              lastDisconnectMs = System.currentTimeMillis();
               lastStatus = "USB отключен";
               addLog("[USB] Устройство отключено");
             }
@@ -1258,6 +1576,9 @@ jobs:
                 this.connectedVid = dev.getVendorId(); this.connectedPid = dev.getProductId();
                 this.lastIconCrc = 0; this.lastLaneBmpCrc = 0;
                 initSerialChip(conn, connectedVid, connectedPid);
+                if (logRetentionMode == LOG_MODE_TRIP && lastDisconnectMs > 0 && (System.currentTimeMillis() - lastDisconnectMs > 600_000L)) {
+                  startNewTripSession("новое включение зажигания");
+                }
                 lastStatus = String.format(Locale.US, "USB подключен (%04X:%04X)", connectedVid, connectedPid);
                 addLog("[USB] Подключено " + String.format(Locale.US, "%04X:%04X", connectedVid, connectedPid));
                 return true;
@@ -1911,7 +2232,16 @@ jobs:
             @Override
             public void onReceive(Context context, Intent intent) {
               String act = (intent != null && intent.getAction() != null) ? intent.getAction() : "";
-              if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(act)) { UsbSerialManager.getInstance().disconnect(); return; }
+              if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(act)) {
+                UsbSerialManager usb = UsbSerialManager.getInstance();
+                usb.onTripEventFlush(context, "USB_DETACH");
+                usb.disconnect();
+                return;
+              }
+              if (Intent.ACTION_SHUTDOWN.equals(act)) {
+                UsbSerialManager.getInstance().onTripEventFlush(context, "SHUTDOWN");
+                return;
+              }
               RootAutoEnabler.ensureServicesActive(context, false);
               UsbSerialManager.getInstance().ensureConnected(context);
             }
@@ -1949,11 +2279,12 @@ jobs:
                 if (msg != null && !msg.isEmpty()) {
                   UsbSerialManager.setXposedDiag(msg);
                   usb.addLog("[XP_DIAG] Обновлена сигнатура MapKit (" + msg.length() + " симв.)");
-                  usb.saveFullLogToFile(ctx, false, false);
                 }
                 return;
               }
               if (!ACTION_NAV.equals(act)) return;
+              boolean isSelfTest = intent.getBooleanExtra("isSelfTest", false);
+              if (UsbSerialManager.isSelfTestMuted() && !isSelfTest) return;
               UsbSerialManager.markXposedActive();
               String kind = intent.getStringExtra("kind");
               if (kind == null) return;
@@ -1999,6 +2330,7 @@ jobs:
                 }
                 case "CLR": {
                   usb.sendYandexPayload(ctx, "CLR", "XPOSED");
+                  usb.onTripEventFlush(ctx, "ROUTE_CLR");
                   break;
                 }
                 case "PING": {
@@ -2010,7 +2342,7 @@ jobs:
           EOF
 
           # ------------------------------------------------------------------
-          # 7c. YandexMapKitHook.java — v6.0: Полная телеметрия MapKit 31.7.1 + XP_STATE + FORCE_DUMP
+          # 7c. YandexMapKitHook.java — v6.2: Полная телеметрия MapKit 31.7.1 + XP_STATE + FORCE_DUMP
           # ------------------------------------------------------------------
           cat << 'EOF' > app/src/main/java/ru/vesta/hudbridge/xposed/YandexMapKitHook.java
           package ru.vesta.hudbridge.xposed;
@@ -2065,7 +2397,7 @@ jobs:
             private static volatile long lastSignBroadcastMs = 0;
             private static volatile String lastSentLanes = "";
             private static volatile boolean lastSentCamActive = false;
-            private static volatile String cachedDiagText = "LSPosed v6.0 инициализация...";
+            private static volatile String cachedDiagText = "LSPosed v6.2 инициализация...";
             private static final StringBuilder diagBuf = new StringBuilder();
             private static Handler mainHandler;
 
@@ -2093,9 +2425,9 @@ jobs:
                   && !"ru.yandex.yandexmaps".equals(lpparam.packageName)) return;
               if (lpparam.processName != null && !lpparam.processName.equals(lpparam.packageName)) return;
 
-              XposedBridge.log("[VestaHUD-XP] v6.0 Loaded into " + lpparam.packageName);
+              XposedBridge.log("[VestaHUD-XP] v6.2 Loaded into " + lpparam.packageName);
               diagBuf.setLength(0);
-              diagBuf.append("LSPosed v6.0 ВНУТРИ ").append(lpparam.packageName).append("\n");
+              diagBuf.append("LSPosed v6.2 ВНУТРИ ").append(lpparam.packageName).append("\n");
 
               for (String cn : KNOWN_BINDINGS) {
                 try {
@@ -2107,7 +2439,7 @@ jobs:
                   }
                 } catch (Throwable ignored) {}
               }
-              diagBuf.append("Хуки v6.0: Windshield=").append(earlyWsCount).append(", Guidance=").append(earlyGdCount).append("\n");
+              diagBuf.append("Хуки v6.2: Windshield=").append(earlyWsCount).append(", Guidance=").append(earlyGdCount).append("\n");
               cachedDiagText = diagBuf.toString();
               diagDirty = true;
 
@@ -2129,7 +2461,7 @@ jobs:
                     mainHandler = new Handler(Looper.getMainLooper());
                     mainHandler.postDelayed(() -> { sendDiag(cachedDiagText); lastDiagSentMs = System.currentTimeMillis(); diagDirty = false; }, 1000);
                     mainHandler.postDelayed(liveTickRunnable, 1200);
-                    XposedBridge.log("[VestaHUD-XP] v6.0 Main-Looper 500ms ticker started!");
+                    XposedBridge.log("[VestaHUD-XP] v6.2 Main-Looper 500ms ticker started!");
                   }
                 }
               };
@@ -2986,7 +3318,7 @@ jobs:
           EOF
 
           # ------------------------------------------------------------------
-          # 8. MainActivity.java — Панель v6.0 + Тест-Дебаг + Полная телеметрия
+          # 8. MainActivity.java — Панель v6.2 + Умная ротация логов (1 поездка / 2 дня / Вручную)
           # ------------------------------------------------------------------
           cat << 'EOF' > app/src/main/java/ru/vesta/hudbridge/MainActivity.java
           package ru.vesta.hudbridge;
@@ -3008,10 +3340,12 @@ jobs:
           import android.widget.Toast;
           public class MainActivity extends Activity {
             private TextView statusView, logView, dumpView;
+            private Button btnLogTrip, btnLog2Days, btnLogManual;
             private final Handler handler = new Handler(Looper.getMainLooper());
             @Override
             protected void onCreate(Bundle savedInstanceState) {
               super.onCreate(savedInstanceState);
+              UsbSerialManager.getInstance().initLogSettings(this);
               RootAutoEnabler.ensureServicesActive(this, false);
               UsbSerialManager.getInstance().ensureConnected(this);
               ScrollView scroll = new ScrollView(this);
@@ -3020,7 +3354,7 @@ jobs:
               root.setOrientation(LinearLayout.VERTICAL);
               root.setPadding(32, 26, 32, 26);
               TextView title = new TextView(this);
-              title.setText("Vesta HUD Bridge v6.0 MASTER DEBUG");
+              title.setText("Vesta HUD Bridge v6.2 SMART LOGS");
               title.setTextColor(Color.parseColor("#00E67D"));
               title.setTextSize(21f);
               root.addView(title);
@@ -3053,16 +3387,83 @@ jobs:
                 RootAutoEnabler.ensureServicesActive(this, true);
                 UsbSerialManager.getInstance().ensureConnected(this);
               });
+
+              LinearLayout backupBox = new LinearLayout(this);
+              backupBox.setOrientation(LinearLayout.VERTICAL);
+              backupBox.setBackgroundColor(Color.parseColor("#172033"));
+              backupBox.setPadding(22, 18, 22, 18);
+              LinearLayout.LayoutParams bBoxLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+              bBoxLp.setMargins(0, 14, 0, 4);
+              backupBox.setLayoutParams(bBoxLp);
+
+              TextView backupHint = new TextView(this);
+              backupHint.setText("📦 Резервная копия Яндекс.Навигатора\nПри обновлении нажмите для сохранения резервной копии — сохранится предыдущая рабочая версия Яндекс.Навигатора в папку Download (для быстрого отката).");
+              backupHint.setTextColor(Color.parseColor("#FDE68A"));
+              backupHint.setTextSize(13f);
+              backupBox.addView(backupHint);
+
+              addBtn(backupBox, "💾 Сохранить резервную копию Яндекс.Навигатора", "#D97706", v -> {
+                Toast.makeText(this, "Сохраняю резервную копию Яндекс.Навигатора...", Toast.LENGTH_SHORT).show();
+                new Thread(() -> {
+                  String resMsg = UsbSerialManager.getInstance().backupYandexNavigatorApk(this);
+                  handler.post(() -> Toast.makeText(this, resMsg, Toast.LENGTH_LONG).show());
+                }).start();
+              });
+              root.addView(backupBox);
               addBtn(root, "🔔 2. Уведомления (вручную)", "#1E293B", v -> startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")));
               addBtn(root, "👁 3. Спец. возможности (вручную)", "#1E293B", v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-              addBtn(root, "💾 Сохранить ПОЛНЫЙ лог (+ logcat LSPosed) в Download", "#0284C7", v -> {
+              LinearLayout logModeBox = new LinearLayout(this);
+              logModeBox.setOrientation(LinearLayout.VERTICAL);
+              logModeBox.setBackgroundColor(Color.parseColor("#0F172A"));
+              logModeBox.setPadding(22, 18, 22, 18);
+              LinearLayout.LayoutParams lmLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+              lmLp.setMargins(0, 14, 0, 4);
+              logModeBox.setLayoutParams(lmLp);
+
+              TextView lmTitle = new TextView(this);
+              lmTitle.setText("🗂 Автозапись логов в папку Download (защита памяти магнитолы):");
+              lmTitle.setTextColor(Color.parseColor("#38BDF8"));
+              lmTitle.setTextSize(13f);
+              logModeBox.addView(lmTitle);
+
+              btnLogTrip = makeBtn("🚗 1 поездка (перезапись при новой поездке)", "#00C853", v -> {
+                UsbSerialManager.getInstance().setLogRetentionMode(this, UsbSerialManager.LOG_MODE_TRIP);
+                refreshLogModeButtons();
+                Toast.makeText(this, "Режим: 1 поездка (сохраняется при завершении маршрута / глушении)", Toast.LENGTH_SHORT).show();
+              });
+              logModeBox.addView(btnLogTrip);
+
+              btnLog2Days = makeBtn("📅 Максимум 2 дня (авто-очистка старше 48 часов)", "#1E293B", v -> {
+                UsbSerialManager.getInstance().setLogRetentionMode(this, UsbSerialManager.LOG_MODE_2DAYS);
+                refreshLogModeButtons();
+                Toast.makeText(this, "Режим: до 2 дней (старые логи старше 48 ч удаляются сами)", Toast.LENGTH_SHORT).show();
+              });
+              logModeBox.addView(btnLog2Days);
+
+              btnLogManual = makeBtn("✋ Только вручную (не писать в память в фоне)", "#1E293B", v -> {
+                UsbSerialManager.getInstance().setLogRetentionMode(this, UsbSerialManager.LOG_MODE_MANUAL);
+                refreshLogModeButtons();
+                Toast.makeText(this, "Автозапись на диск ОТКЛЮЧЕНА (только по кнопке ниже)", Toast.LENGTH_SHORT).show();
+              });
+              logModeBox.addView(btnLogManual);
+
+              addBtn(logModeBox, "💾 Сохранить ПОЛНЫЙ лог (+ logcat LSPosed) сейчас", "#0284C7", v -> {
                 new Thread(() -> {
-                  String p = UsbSerialManager.getInstance().saveFullLogToFile(this, true, true);
+                  UsbSerialManager usb = UsbSerialManager.getInstance();
+                  boolean keep2d = (usb.getLogRetentionMode() == UsbSerialManager.LOG_MODE_2DAYS);
+                  String p = usb.saveFullLogToFile(this, keep2d, true);
                   String msg = (p != null && !p.isEmpty()) ? ("Сохранено: " + p) : "Ошибка сохранения (проверь права памяти)";
-                  UsbSerialManager.getInstance().addLog("[FILE] " + msg);
+                  usb.addLog("[FILE] " + msg);
                   handler.post(() -> Toast.makeText(this, msg, Toast.LENGTH_LONG).show());
                 }).start();
               });
+
+              addBtn(logModeBox, "🧹 Удалить все файлы логов из Download", "#334155", v -> {
+                int cnt = UsbSerialManager.getInstance().purgeAllLogsNow(this);
+                Toast.makeText(this, "Удалено файлов логов: " + cnt, Toast.LENGTH_SHORT).show();
+              });
+              root.addView(logModeBox);
+              refreshLogModeButtons();
               addBtn(root, "📋 Скопировать полный лог в буфер обмена", "#0F766E", v -> {
                 new Thread(() -> {
                   try {
@@ -3115,13 +3516,22 @@ jobs:
               setContentView(scroll);
               handler.post(updateLoop);
             }
-            private void addBtn(LinearLayout parent, String text, String bgHex, android.view.View.OnClickListener l) {
+            private Button makeBtn(String text, String bgHex, android.view.View.OnClickListener l) {
               Button b = new Button(this);
-              b.setText(text); b.setAllCaps(false); b.setTextColor(Color.WHITE); b.setTextSize(14f);
+              b.setText(text); b.setAllCaps(false); b.setTextColor(Color.WHITE); b.setTextSize(13.5f);
               b.setBackgroundColor(Color.parseColor(bgHex));
               LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-              lp.setMargins(0, 10, 0, 0); b.setLayoutParams(lp); b.setGravity(Gravity.CENTER); b.setOnClickListener(l);
-              parent.addView(b);
+              lp.setMargins(0, 9, 0, 0); b.setLayoutParams(lp); b.setGravity(Gravity.CENTER); b.setOnClickListener(l);
+              return b;
+            }
+            private void addBtn(LinearLayout parent, String text, String bgHex, android.view.View.OnClickListener l) {
+              parent.addView(makeBtn(text, bgHex, l));
+            }
+            private void refreshLogModeButtons() {
+              int m = UsbSerialManager.getInstance().getLogRetentionMode();
+              if (btnLogTrip != null) btnLogTrip.setBackgroundColor(Color.parseColor(m == UsbSerialManager.LOG_MODE_TRIP ? "#00C853" : "#1E293B"));
+              if (btnLog2Days != null) btnLog2Days.setBackgroundColor(Color.parseColor(m == UsbSerialManager.LOG_MODE_2DAYS ? "#00C853" : "#1E293B"));
+              if (btnLogManual != null) btnLogManual.setBackgroundColor(Color.parseColor(m == UsbSerialManager.LOG_MODE_MANUAL ? "#00C853" : "#1E293B"));
             }
             private final Runnable updateLoop = new Runnable() {
               @Override
@@ -3143,7 +3553,11 @@ jobs:
                       + "• USB ESP32-S3: " + UsbSerialManager.getInstance().getLastStatus();
                   String savedP = UsbSerialManager.getInstance().getLastSavedLogPath();
                   String fileLine = savedP.isEmpty() ? "" : ("\n• Файл лога: " + savedP);
-                  statusView.setText(info + fileLine + "\n• Срез Яндекса: " + UsbSerialManager.getXposedState().replace("\n", " | "));
+                  String bkpSum = UsbSerialManager.getLastBackupSummary();
+                  String modeLine = "\n• Режим логов: " + UsbSerialManager.getLogModeTitle(UsbSerialManager.getInstance().getLogRetentionMode());
+                  String bkpLine = modeLine + "\n• Версия Яндекса: " + UsbSerialManager.getInstalledYandexVersionText(this)
+                      + (bkpSum.isEmpty() ? "" : ("\n• Резервная копия: " + bkpSum));
+                  statusView.setText(info + bkpLine + fileLine + "\n• Срез Яндекса: " + UsbSerialManager.getXposedState().replace("\n", " | "));
                   logView.setText(UsbSerialManager.getInstance().getDebugLog());
                   dumpView.setText("[ЖИВОЙ СРЕЗ XP_STATE]\n" + UsbSerialManager.getXposedState()
                       + "\n\n[СИГНАТУРЫ MAPKIT]\n" + UsbSerialManager.getXposedDiag()
@@ -3154,7 +3568,8 @@ jobs:
             };
             private void runFullPipelineSelfTest() {
               UsbSerialManager usb = UsbSerialManager.getInstance();
-              usb.addLog("[SELF-TEST] Запуск 6-этапного теста всего тракта (Receiver -> USB -> ESP32)...");
+              UsbSerialManager.setSelfTestMute(15000L);
+              usb.addLog("[SELF-TEST] Запуск 6-этапного теста всего тракта (живой поток приглушён на 15 сек)...");
               Toast.makeText(this, "Тест-Дебаг запущен (15 сек) — смотри экран HUD!", Toast.LENGTH_LONG).show();
               final Object[][] scenes = new Object[][]{
                   {0L,     850, "Прямо",            "улица Марджани",              "L|S*|S*|R", 60, 0,   0},
@@ -3178,7 +3593,9 @@ jobs:
                     int camLim = (Integer) sc[7];
                     XposedBridgeReceiver rcv = new XposedBridgeReceiver();
                     if ("CLR".equals(turn)) {
+                      UsbSerialManager.setSelfTestMute(0);
                       Intent ic = new Intent(XposedBridgeReceiver.ACTION_NAV);
+                      ic.putExtra("isSelfTest", true);
                       ic.putExtra("kind", "CLR");
                       rcv.onReceive(this, ic);
                       usb.addLog("[SELF-TEST " + step + "/6] CLR завершён -> сохранение отчёта");
@@ -3186,25 +3603,25 @@ jobs:
                       return;
                     }
                     usb.addLog("[SELF-TEST " + step + "/6] " + distM + "м " + turn + " | " + street + " | L=" + lanes + " | CAM=" + camDist);
-                    Intent inav = new Intent(XposedBridgeReceiver.ACTION_NAV);
+                    Intent inav = new Intent(XposedBridgeReceiver.ACTION_NAV); inav.putExtra("isSelfTest", true);
                     inav.putExtra("kind", "NAV");
                     inav.putExtra("distM", distM);
                     inav.putExtra("turn", turn);
                     inav.putExtra("street", street);
                     rcv.onReceive(this, inav);
 
-                    Intent iln = new Intent(XposedBridgeReceiver.ACTION_NAV);
+                    Intent iln = new Intent(XposedBridgeReceiver.ACTION_NAV); iln.putExtra("isSelfTest", true);
                     iln.putExtra("kind", "LANES");
                     iln.putExtra("lanes", lanes);
                     rcv.onReceive(this, iln);
 
                     if (signLim > 0) {
-                      Intent isg = new Intent(XposedBridgeReceiver.ACTION_NAV);
+                      Intent isg = new Intent(XposedBridgeReceiver.ACTION_NAV); isg.putExtra("isSelfTest", true);
                       isg.putExtra("kind", "SIGN");
                       isg.putExtra("limit", signLim);
                       rcv.onReceive(this, isg);
                     }
-                    Intent icm = new Intent(XposedBridgeReceiver.ACTION_NAV);
+                    Intent icm = new Intent(XposedBridgeReceiver.ACTION_NAV); icm.putExtra("isSelfTest", true);
                     icm.putExtra("kind", "CAM");
                     icm.putExtra("distM", camDist);
                     icm.putExtra("limit", camLim);
@@ -3260,6 +3677,29 @@ jobs:
               assertTrue(UsbSerialManager.isCameraText("контроль полосы"));
               assertFalse(UsbSerialManager.isCameraText("улица марджани"));
             }
+
+            @Test
+            public void testBackupSanitizerAndSelfTestMute() {
+              assertEquals("31.7.1", UsbSerialManager.sanitizeFileToken("31.7.1"));
+              assertEquals("31.7.1_beta_1", UsbSerialManager.sanitizeFileToken(" 31.7.1 beta/1 "));
+              assertFalse(UsbSerialManager.isSelfTestMuted());
+              UsbSerialManager.setSelfTestMute(5000L);
+              assertTrue(UsbSerialManager.isSelfTestMuted());
+              UsbSerialManager.setSelfTestMute(0L);
+              assertFalse(UsbSerialManager.isSelfTestMuted());
+            }
+
+            @Test
+            public void testLogRetentionExpirationRules() {
+              long now = 1_700_000_000_000L;
+              long twoDays = 48L * 3600L * 1000L;
+              assertTrue(UsbSerialManager.isExpiredLogFile("VestaHUD_log_20261201.txt", now - twoDays - 60_000L, now, twoDays));
+              assertFalse(UsbSerialManager.isExpiredLogFile("VestaHUD_log_20261203.txt", now - 12L * 3600L * 1000L, now, twoDays));
+              assertFalse(UsbSerialManager.isExpiredLogFile("YandexNavi_31.7.1_backup.apks", now - twoDays * 10, now, twoDays));
+              assertEquals("1 поездка (перезапись, бережно)", UsbSerialManager.getLogModeTitle(UsbSerialManager.LOG_MODE_TRIP));
+              assertEquals("Максимум 2 дня (авто-очистка > 48ч)", UsbSerialManager.getLogModeTitle(UsbSerialManager.LOG_MODE_2DAYS));
+              assertEquals("Только вручную (без автозаписи)", UsbSerialManager.getLogModeTitle(UsbSerialManager.LOG_MODE_MANUAL));
+            }
           }
           EOF
 
@@ -3269,10 +3709,10 @@ jobs:
           gradle testDebugUnitTest assembleDebug --no-daemon
 
       - name: 6. Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk VestaHudBridge-v6.0-LSPosed.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk VestaHudBridge-v6.2-LSPosed.apk
 
       - name: 7. Upload Ready APK to Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: VestaHudBridge-v6.0-LSPosed-APK
-          path: VestaHudBridge-v6.0-LSPosed.apk
+          name: VestaHudBridge-v6.2-LSPosed-APK
+          path: VestaHudBridge-v6.2-LSPosed.apk
